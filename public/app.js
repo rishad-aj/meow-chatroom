@@ -1171,9 +1171,13 @@ function msgByWrapCleanup(host) {
     selItems.delete(w);
   }
 }
-function findMsgDomIn(host, id) {
-  if (!host || !id) return null;
-  for (const n of [...host.children]) if (n.dataset && n.dataset.id === id) return n;
+function findMsgDomIn(host, id, from, mts) {
+  if (!host) return null;
+  for (const n of [...host.children]) {
+    if (!n.dataset) continue;
+    if (id && n.dataset.id === id) return n;
+    if (from && mts != null && n.dataset.from === from && n.dataset.ts && Number(n.dataset.ts) === Number(mts)) return n;
+  }
   return null;
 }
 function dmHostFor(peer) {
@@ -1541,6 +1545,8 @@ function openPeople() {
   stickyHideNow();
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   if (selectionMode) endSelection();
+  if (editingMsg) cancelEdit();
+  if (replyToMsg) clearReply();
   leaveDm();
   convo = { mode: "people", peer: "" };
   peopleOpen = true;
@@ -1565,6 +1571,10 @@ async function showRoom() {
   stickyHideNow();
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   if (selectionMode) endSelection();
+  if (convo.mode !== "room") {
+    if (editingMsg) cancelEdit();
+    if (replyToMsg) clearReply();
+  }
   leaveDm();
   peopleOpen = false;
   if (!isDesk()) clearInterval(peopleTimer);
@@ -1837,6 +1847,8 @@ async function openDm(name) {
   stickyHideNow();
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   if (selectionMode) endSelection();
+  if (editingMsg) cancelEdit();
+  if (replyToMsg) clearReply();
   leaveDm();
   peopleOpen = false;
   if (!isDesk()) clearInterval(peopleTimer);
@@ -1983,26 +1995,44 @@ function bumpDmUnread(peer, m) {
 }
 
 function applyDmEditDom(host, m) {
-  const n = findMsgDomIn(host, String(m.id || ""));
+  const n = findMsgDomIn(host, String(m.id || ""), m.from || null, m.mts != null ? Number(m.mts) : null);
   if (!n) return;
   const editedObj = msgByWrap.get(n);
-  if (editedObj && typeof m.text === "string" && editedObj.t !== "img") editedObj.text = m.text;
+  if (editedObj && typeof m.text === "string") {
+    if (editedObj.t === "img") editedObj.caption = m.text;
+    else editedObj.text = m.text;
+  }
   const bubble = n.querySelector(".bubble");
-  if (!bubble || bubble.classList.contains("imgBubble")) return;
-  const bt = bubble.querySelector(".btext");
-  if (bt) {
-    removeTogFor(bt);
-    bt.classList.remove("translated");
-    delete bt.dataset.tOrig;
-    delete bt.dataset.tTrans;
-    delete bt.dataset.tBusy;
-    delete bt.dataset.tSkip;
-    bt.innerHTML = linkifyHtml(m.text);
-    syncEmojiClass(bubble, m.text);
-    if (translateOn && !n.classList.contains("out")) scheduleRealtimeTranslation(bt);
+  if (!bubble) return;
+  if (bubble.classList.contains("imgBubble")) {
+    let cap = bubble.querySelector(".caption");
+    if (m.text) {
+      if (cap) cap.innerHTML = linkifyHtml(m.text);
+      else {
+        cap = el("div", "caption");
+        cap.innerHTML = linkifyHtml(m.text);
+        bubble.insertBefore(cap, bubble.querySelector(".tsrow"));
+      }
+    } else if (cap) {
+      cap.remove();
+    }
+  } else {
+    const bt = bubble.querySelector(".btext");
+    if (bt) {
+      removeTogFor(bt);
+      bt.classList.remove("translated");
+      delete bt.dataset.tOrig;
+      delete bt.dataset.tTrans;
+      delete bt.dataset.tBusy;
+      delete bt.dataset.tSkip;
+      bt.innerHTML = linkifyHtml(m.text);
+      syncEmojiClass(bubble, m.text);
+      if (translateOn && !n.classList.contains("out")) scheduleRealtimeTranslation(bt);
+    }
   }
   const ts = bubble.querySelector(".tsrow");
   if (ts && !ts.querySelector(".editedMark")) ts.insertBefore(el("span", "editedMark", "edited"), ts.firstChild);
+  if (editedObj) updateQuotesForTarget(editedObj);
 }
 
 function handleDm(m) {
@@ -2029,12 +2059,33 @@ function handleDm(m) {
   const active = convo.mode === "dm" && convo.peer === peer;
   const host = active ? dmMessagesEl : (dmDom.get(peer) || null);
   if (m.ev === "del") {
-    const n = host ? findMsgDomIn(host, String(m.id || "")) : null;
+    const mts = m.mts != null ? Number(m.mts) : null;
+    const n = host ? findMsgDomIn(host, String(m.id || ""), m.from || null, mts) : null;
     if (n) { msgByWrapCleanup(host); n.remove(); if (active) updateBubbleTails(); }
+    const cached = dmFullMsgsByPeer.get(peer);
+    if (cached && cached.length) {
+      const idx = cached.findIndex((x) => x && ((m.id && String(x.id || "") === String(m.id)) || (m.from && mts != null && x.from === m.from && Number(x.ts) === mts)));
+      if (idx !== -1) {
+        cached.splice(idx, 1);
+        const sIdx = dmRenderedStartByPeer.get(peer);
+        const eIdx = dmRenderedEndByPeer.get(peer);
+        if (typeof sIdx === "number" && idx < sIdx) dmRenderedStartByPeer.set(peer, Math.max(0, sIdx - 1));
+        if (typeof eIdx === "number" && idx < eIdx) dmRenderedEndByPeer.set(peer, Math.max(0, eIdx - 1));
+      }
+    }
     return;
   }
   if (m.ev === "edit") {
     if (host) applyDmEditDom(host, m);
+    const mts = m.mts != null ? Number(m.mts) : null;
+    const cached = dmFullMsgsByPeer.get(peer);
+    if (cached && cached.length && typeof m.text === "string") {
+      const item = cached.find((x) => x && ((m.id && String(x.id || "") === String(m.id)) || (m.from && mts != null && x.from === m.from && Number(x.ts) === mts)));
+      if (item) {
+        if (item.t === "img") item.caption = m.text;
+        else item.text = m.text;
+      }
+    }
     return;
   }
   if (m.ev === "react") {
@@ -2060,7 +2111,7 @@ function handleDm(m) {
   if (active) {
     if (wasWindowed) {
       if (mine) {
-        removeUploadPlaceholderForHost(dmMessagesEl);
+        removeUploadPlaceholderForHost(dmMessagesEl, m);
         returnDmToLatest(peer);
       } else {
         stopTyping(peer);
@@ -2069,7 +2120,7 @@ function handleDm(m) {
         updateScrollBtn();
       }
     } else {
-      if (mine) removeUploadPlaceholderForHost(dmMessagesEl);
+      if (mine) removeUploadPlaceholderForHost(dmMessagesEl, m);
       const wrap = addMessageDom(m);
       translateRealtimeMessage(m, wrap);
       if (!mine) stopTyping(peer);
@@ -2082,7 +2133,7 @@ function handleDm(m) {
   } else if (host && !wasWindowed) {
     withMsgHost(host, () => {
       stripEmptyHint(host);
-      if (mine) removeUploadPlaceholderForHost(host);
+      if (mine) removeUploadPlaceholderForHost(host, m);
       addMessageDom(m);
       updateBubbleTails();
     });
@@ -3804,10 +3855,12 @@ function clearReply() {
 }
 
 /* ---------- edit message ---------- */
+let editingConvo = null;
 function startEdit(m) {
   clearReply();
   editDraftBackup = msgInput.textContent;
   editingMsg = m;
+  editingConvo = { mode: convo.mode, peer: convo.peer };
   editSnippet.textContent = m.t === "img" ? (m.caption || "Photo") : (m.text || "");
   composeBar.classList.add("bar-open");
   editBar.classList.remove("hide");
@@ -3820,6 +3873,7 @@ function startEdit(m) {
 
 function cancelEdit() {
   editingMsg = null;
+  editingConvo = null;
   editBar.classList.add("hide");
   composeBar.classList.remove("bar-open");
   msgInput.textContent = editDraftBackup || "";
@@ -3899,13 +3953,13 @@ replyCloseBtn.addEventListener("click", clearReply);
 replyQuoteBox.addEventListener("click", () => scrollToMsgId(replyToMsg));
 
 function addUploadPlaceholder(kind, payload) {
-  const host = messagesEl;
+  const opts = payload || {};
+  const host = opts.host || messagesEl;
   const wrap = el("div", "msg out");
   wrap.dataset.placeholder = "1";
   const bubble = el("div", "bubble uploadBubble");
   if (kind === "text") {
     bubble.classList.remove("uploadBubble");
-    const opts = payload || {};
     if (opts.replyTo) bubble.appendChild(replyQuoteEl(opts.replyTo, nameColor(opts.replyTo.from)));
     const text = el("div", "btext");
     text.textContent = opts.text || "";
@@ -3924,8 +3978,8 @@ function addUploadPlaceholder(kind, payload) {
     wrap.appendChild(bubble);
     stripEmptyHint(host);
     host.appendChild(wrap);
-    scrollBottom(true);
-    const tph = { wrap, host, done: false };
+    if (host === messagesEl) scrollBottom(true);
+    const tph = { wrap, host, kind: "text", ts: Number(opts.ts) || 0, done: false };
     uploadPlaceholders.push(tph);
     setTimeout(() => removeUploadPlaceholder(tph), 8000);
     return tph;
@@ -3949,7 +4003,6 @@ function addUploadPlaceholder(kind, payload) {
     row.appendChild(bars);
     bubble.appendChild(row);
   } else {
-    const opts = payload || {};
     if (opts.replyTo) bubble.appendChild(replyQuoteEl(opts.replyTo, nameColor(opts.replyTo.from)));
     const text = el("div", "btext");
     text.textContent = opts.text || "";
@@ -3963,8 +4016,8 @@ function addUploadPlaceholder(kind, payload) {
   wrap.appendChild(bubble);
   stripEmptyHint(host);
   host.appendChild(wrap);
-  scrollBottom(true);
-  const ph = { wrap, host, done: false };
+  if (host === messagesEl) scrollBottom(true);
+  const ph = { wrap, host, kind: kind || "text", ts: Number(opts.ts) || 0, done: false };
   uploadPlaceholders.push(ph);
   if (kind === "text") {
     setTimeout(() => removeUploadPlaceholder(ph), 8000);
@@ -3979,8 +4032,28 @@ function removeUploadPlaceholder(ph) {
   if (i !== -1) uploadPlaceholders.splice(i, 1);
   ph.wrap.remove();
 }
-function removeUploadPlaceholderForHost(host) {
-  const ph = uploadPlaceholders.find((p) => !p.done && (!host || !p.host || p.host === host));
+function removeUploadPlaceholderForHost(host, msg) {
+  // Prune detached placeholders (e.g., cleared by a windowed history jump)
+  for (let i = uploadPlaceholders.length - 1; i >= 0; i--) {
+    const p = uploadPlaceholders[i];
+    if (!p || p.done || !p.wrap.parentNode) {
+      if (p) p.done = true;
+      uploadPlaceholders.splice(i, 1);
+    }
+  }
+  const msgTs = msg && msg.ts ? Number(msg.ts) : 0;
+  if (msgTs) {
+    const exact = uploadPlaceholders.find((p) => !p.done && p.ts === msgTs);
+    if (exact) { removeUploadPlaceholder(exact); return; }
+  }
+  const wantKind = msg ? (msg.t === "img" ? "img" : msg.t === "voice" ? "voice" : "text") : null;
+  let ph = null;
+  if (wantKind) {
+    ph = uploadPlaceholders.find((p) => !p.done && (!host || !p.host || p.host === host) && p.kind === wantKind);
+  }
+  if (!ph) {
+    ph = uploadPlaceholders.find((p) => !p.done && (!host || !p.host || p.host === host));
+  }
   if (ph) removeUploadPlaceholder(ph);
 }
 
@@ -6574,6 +6647,7 @@ function handleMessage(m) {
       if (roomWindowedJump && m.t !== "system") {
         const mine = isMine(m);
         if (mine) {
+          removeUploadPlaceholderForHost(roomMessagesEl, m);
           returnRoomToLatest();
         } else {
           if (convo.mode === "room" && m.from) playNotify();
@@ -6596,7 +6670,7 @@ function handleMessage(m) {
     const mine = isMine(m);
     if (m.t !== "system" && m.replyTo && m.replyTo.from) replyKvNote(m.replyTo);
     if ((m.t === "chat" || m.t === "img" || m.t === "voice") && mine) {
-      removeUploadPlaceholderForHost(roomMessagesEl);
+      removeUploadPlaceholderForHost(roomMessagesEl, m);
     }
     const wrap = atRoom ? addMessageDom(m) : withMsgHost(roomMessagesEl, () => addMessageDom(m));
     if (m.t !== "system" && wrap) translateRealtimeMessage(m, wrap);
@@ -6709,7 +6783,7 @@ function handleMessage(m) {
   } else if (m.t === "edit") {
     const n = findMsgDom(String(m.id || ""), m.from || null, m.mts != null ? Number(m.mts) : null);
     if (n) {
-      if (n.dataset.ts && n.dataset.from && typeof m.text === "string") sbPatchText(n.dataset.ts, n.dataset.from, m.text);
+      if (n.dataset.ts && n.dataset.from && typeof m.text === "string" && (wrapIsMine(n) || m.from === myName)) sbPatchText(n.dataset.ts, n.dataset.from, m.text);
       const editedObj = msgByWrap.get(n);
       if (editedObj && typeof m.text === "string") {
         if (editedObj.t === "img") editedObj.caption = m.text;
@@ -6905,6 +6979,7 @@ function sbDmMeta(peer, payload) {
 async function sbDmMirrorSend(peer, payload) {
   if (!SB_DM_ON || !peer || !payload || !payload.sub || !payload.ts) return;
   try {
+    await sbReadyP;
     const row = {
       ts: Number(payload.ts), sender: myName, type: await dmThreadKey(myName, peer),
       text: null, url: null, dur: null, size: null,
@@ -6921,6 +6996,7 @@ async function sbDmMirrorSend(peer, payload) {
 async function sbDmMirrorEdit(peer, payload) {
   if (!SB_DM_ON || !peer || !payload || !payload.ts) return;
   try {
+    await sbReadyP;
     const q = SB_URL + "/rest/v1/messages?type=eq." + (await dmThreadKey(myName, peer)) + "&ts=eq." + Number(payload.ts);
     await fetch(q, { method: "PATCH", headers: SB_H, body: JSON.stringify({ text: String(payload.text || "") }) });
   } catch (e) {}
@@ -6931,6 +7007,7 @@ async function sbDmMirrorEdit(peer, payload) {
 async function sbDmMirrorDelete(peer, msg) {
   if (!SB_DM_ON || !peer || !msg || !msg.ts) return;
   try {
+    await sbReadyP;
     const q = SB_URL + "/rest/v1/messages?type=eq." + (await dmThreadKey(myName, peer)) + "&ts=eq." + Number(msg.ts);
     await fetch(q, { method: "DELETE", headers: SB_H });
   } catch (e) {}
@@ -6939,6 +7016,7 @@ async function sbDmMirrorDelete(peer, msg) {
 async function sbDmMirrorClear(peer) {
   if (!SB_DM_ON || !peer) return;
   try {
+    await sbReadyP;
     await fetch(SB_URL + "/rest/v1/messages?type=eq." + (await dmThreadKey(myName, peer)), { method: "DELETE", headers: SB_H });
   } catch (e) {}
 }
@@ -7517,7 +7595,7 @@ function flushHistoryBuffer() {
     if (m.t !== "chat" && m.t !== "img" && m.t !== "voice" && m.t !== "system") continue;
     if (alreadyRendered(roomMessagesEl, m)) continue;
     if (m.t !== "system") {
-      if (isMine(m)) removeUploadPlaceholderForHost(roomMessagesEl);
+      if (isMine(m)) removeUploadPlaceholderForHost(roomMessagesEl, m);
       stopTyping(m.from);
     }
     const wrap = addRoomMessageDom(m);
@@ -7618,50 +7696,82 @@ async function reloadChatHistoryAsync() {
   if (soft && !wasBottom) { try { scroller.scrollTop = prevTop; } catch (e) {} }
 }
 
-function dmSend(payload) {
-  if (!interactionReady() || !socket || socket.readyState !== 1 || convo.mode !== "dm") return;
-  const peer = convo.peer;
-  socket.send(JSON.stringify(Object.assign({ t: "dm", to: peer }, payload)));
+let lastSendTs = 0;
+function nextSendTs() {
+  lastSendTs = Math.max(Date.now(), lastSendTs + 1);
+  return lastSendTs;
+}
+function isSocketReadyToSend() {
+  return !!(socket && socket.readyState === 1 && socket._named !== false);
+}
+function canSendInCurrentConvo() {
+  return convo.mode === "room" || (convo.mode === "dm" && !!convo.peer);
+}
+
+function dmSendTo(peer, payload) {
+  if (!interactionReady() || !isSocketReadyToSend() || !peer || !canDm(peer)) return false;
+  const out = Object.assign({ t: "dm", to: peer }, payload);
+  if (out.sub && !out.id) {
+    out.id = "d" + (Number(out.ts) || Date.now()) + "-" + Math.random().toString(36).slice(2, 6);
+  }
+  socket.send(JSON.stringify(out));
   // Every outgoing private message is also mirrored to Supabase, so the thread
   // survives the server's 150-message cap (see SB_DM_ON). Edits and unsends are
   // mirrored from their own call sites; read/typing notices are not content and
   // are never stored anywhere.
-  if (payload && payload.sub) sbDmMirrorSend(peer, payload);
+  if (out.sub) sbDmMirrorSend(peer, out);
+  return true;
+}
+
+function dmSend(payload) {
+  if (convo.mode !== "dm") return false;
+  return dmSendTo(convo.peer, payload);
 }
 
 let sendBtnHadFocus = false;
 function sendChat() {
   if (!interactionReady()) { showNextOnboarding(); return; }
+  if (!canSendInCurrentConvo()) return;
   const keepFocus = isDesktopPointer() || document.activeElement === msgInput || sendBtnHadFocus;
   sendBtnHadFocus = false;
   const text = msgInput.textContent.trim().slice(0, MAX_TEXT);
-  if (!socket || socket.readyState !== 1) return;
+  if (!isSocketReadyToSend()) {
+    toast("Connecting… try again in a moment");
+    return;
+  }
   const dm = convo.mode === "dm";
   if (editingMsg) {
+    if (editingConvo && (editingConvo.mode !== convo.mode || (convo.mode === "dm" && editingConvo.peer !== convo.peer))) {
+      cancelEdit();
+      return;
+    }
     if (!text && editingMsg.t !== "img") { cancelEdit(); return; }
     // In a private chat the same edit goes to the thread instead of the room.
     if (dm) {
       dmSend({ ev: "edit", id: editingMsg.id, text, ts: editingMsg.ts || null, from: editingMsg.from || null });
       sbDmMirrorEdit(convo.peer, { ts: editingMsg.ts, text });
+    } else {
+      socket.send(JSON.stringify({ t: "edit", id: editingMsg.id, text, ts: editingMsg.ts || null, from: editingMsg.from || null }));
+      if (editingMsg.ts && editingMsg.from) sbPatchText(editingMsg.ts, editingMsg.from, text);
     }
-    else socket.send(JSON.stringify({ t: "edit", id: editingMsg.id, text, ts: editingMsg.ts || null, from: editingMsg.from || null }));
     cancelEdit();
     if (keepFocus) msgInput.focus();
     return;
   }
   if (!text) return;
   dismissFirstMsgGuide();
-  const ts = Date.now();
+  const ts = nextSendTs();
+  const replySnap = replyToMsg ? Object.assign({}, replyToMsg) : null;
   rememberSentTs(ts);
-  addUploadPlaceholder("text", { text, replyTo: replyToMsg });
+  addUploadPlaceholder("text", { text, replyTo: replySnap, ts });
   if (dm) {
-    dmSend({ sub: "chat", text, replyTo: replyToMsg, ts });
+    dmSend({ sub: "chat", text, replyTo: replySnap, ts });
   } else {
-    socket.send(JSON.stringify({ t: "chat", text, replyTo: replyToMsg, ts }));
+    socket.send(JSON.stringify({ t: "chat", text, replyTo: replySnap, ts }));
     // A room row is written with a room `type`. Private messages are mirrored
     // too, but under a "dm."-tagged row that the room's queries exclude (see
     // SB_DM_ON) - never as a room row.
-    sbInsert({ ts, sender: myName, type: "chat", text, reply_to: serializeRoomReply(replyToMsg) });
+    sbInsert({ ts, sender: myName, type: "chat", text, reply_to: serializeRoomReply(replySnap) });
   }
   clearReply();
   hideMentionPop();
@@ -7676,7 +7786,7 @@ function sendChat() {
 function sendTyping() {
   if (!interactionReady()) return;
   const now = Date.now();
-  if (now - lastTypingSent > 1500 && socket && socket.readyState === 1) {
+  if (now - lastTypingSent > 1500 && isSocketReadyToSend()) {
     lastTypingSent = now;
     if (convo.mode === "dm") dmSend({ ev: "typing" });
     else if (convo.mode === "room") socket.send(JSON.stringify({ t: "typing" }));
@@ -7684,7 +7794,7 @@ function sendTyping() {
 }
 
 function updateSendBtn() {
-  const has = msgInput.textContent.trim().length > 0;
+  const has = msgInput.textContent.trim().length > 0 || !!(editingMsg && editingMsg.t === "img");
   sendBtn.classList.toggle("hide", !has);
   micBtn.classList.toggle("hide", has);
 }
@@ -7709,7 +7819,7 @@ function fmtRec(sec) {
 function setComposeState() {
   field.classList.toggle("hide", recording);
   recBar.classList.toggle("hide", !recording);
-  const showSend = recording || msgInput.textContent.trim().length > 0;
+  const showSend = recording || msgInput.textContent.trim().length > 0 || !!(editingMsg && editingMsg.t === "img");
   sendBtn.classList.toggle("hide", !showSend);
   micBtn.classList.toggle("hide", showSend);
 }
@@ -7776,26 +7886,51 @@ function stopRecording() {
 }
 
 async function sendVoice() {
+  const targetMode = convo.mode;
+  const targetPeer = convo.peer;
+  const targetHost = targetMode === "dm" ? dmMessagesEl : roomMessagesEl;
   const blob = await stopRecording();
-  if (!interactionReady() || !blob || !blob.size || !socket || socket.readyState !== 1) return;
+  if (!interactionReady() || !blob || !blob.size) return;
+  if (targetMode !== "room" && !(targetMode === "dm" && targetPeer)) return;
+  if (!isSocketReadyToSend()) {
+    toast("Not connected yet — voice message wasn't sent");
+    return;
+  }
   const dur = Math.round(recElapsed * 10) / 10;
   const replySnap = replyToMsg ? Object.assign({}, replyToMsg) : null;
-  const ph = addUploadPlaceholder("voice");
+  clearReply();
+  const ph = addUploadPlaceholder("voice", { host: targetHost });
   try {
-    const { url, error } = await root.uploadPlugin(blob);
-    if (error || !url) { removeUploadPlaceholder(ph); toast("Upload failed: " + (error || "unknown error")); return; }
-    const vts = Date.now();
+    const { url, error } = await Promise.race([
+      root.uploadPlugin(blob),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("upload timeout")), 30000))
+    ]);
+    if (error || !url || !String(url).startsWith("https://")) {
+      removeUploadPlaceholder(ph);
+      toast("Upload failed: " + (error || "invalid media URL"));
+      return;
+    }
+    if (!isSocketReadyToSend()) {
+      removeUploadPlaceholder(ph);
+      toast("Disconnected while uploading — please try again");
+      return;
+    }
+    const vts = nextSendTs();
+    ph.ts = vts;
     rememberSentTs(vts);
-    if (convo.mode === "dm") {
-      dmSend({ sub: "voice", url, dur, size: blob.size, replyTo: replySnap, ts: vts });
+    if (targetMode === "dm") {
+      if (!dmSendTo(targetPeer, { sub: "voice", url, dur, size: blob.size, replyTo: replySnap, ts: vts })) {
+        removeUploadPlaceholder(ph);
+        toast("Couldn't send voice message");
+        return;
+      }
     } else {
       socket.send(JSON.stringify({ t: "voice", url, dur, size: blob.size, replyTo: replySnap, ts: vts }));
       sbInsert({ ts: vts, sender: myName, type: "voice", url, dur, size: blob.size, reply_to: serializeRoomReply(replySnap) });
     }
-    clearReply();
   } catch (e) {
     removeUploadPlaceholder(ph);
-    toast("Upload failed.");
+    toast("Upload failed. Check your connection and try again.");
   }
 }
 
@@ -8067,6 +8202,7 @@ sendBtn.addEventListener("mousedown", (e) => {
 });
 sendBtn.addEventListener("click", () => { if (recording) sendVoice(); else sendChat(); });
 msgInput.addEventListener("keydown", (e) => {
+  if (e.isComposing || isMsgComposing || e.keyCode === 229) return;
   if (!mentionPop.classList.contains("hide")) {
     if (e.key === "ArrowDown") { e.preventDefault(); if (mentionFiltered.length) { mentionIdx = (mentionIdx + 1) % mentionFiltered.length; highlightMentionRow(); } }
     else if (e.key === "ArrowUp") { e.preventDefault(); if (mentionFiltered.length) { mentionIdx = (mentionIdx - 1 + mentionFiltered.length) % mentionFiltered.length; highlightMentionRow(); } }
@@ -8179,57 +8315,81 @@ capCancelBtn.addEventListener("click", () => {
   captionModal.classList.add("hide");
 });
 capInput.addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); capSendBtn.click(); }
 });
 capSendBtn.addEventListener("click", async () => {
   if (!interactionReady()) { showNextOnboarding(); return; }
+  if (!canSendInCurrentConvo()) return;
   const blob = pendingImgBlob;
   const gifUrl = pendingGifUrl;
   if (!blob && !gifUrl) return;
-  if (!socket || socket.readyState !== 1) {
+  if (!isSocketReadyToSend()) {
     toast("Not connected yet — try again in a moment");
     return;
   }
+  const targetMode = convo.mode;
+  const targetPeer = convo.peer;
+  const targetHost = targetMode === "dm" ? dmMessagesEl : roomMessagesEl;
   const caption = capInput.value.trim().slice(0, 300);
+  let safeGifUrl = gifUrl ? String(gifUrl).trim().slice(0, 500) : "";
+  if (safeGifUrl && /^http:\/\//i.test(safeGifUrl)) safeGifUrl = "https://" + safeGifUrl.slice(7);
+  if (gifUrl && !safeGifUrl.startsWith("https://")) {
+    toast("Only HTTPS image/GIF links can be sent");
+    return;
+  }
   pendingImgBlob = null;
   pendingGifUrl = null;
-  URL.revokeObjectURL(capImg.src);
+  if (blob && capImg.src && capImg.src.startsWith("blob:")) URL.revokeObjectURL(capImg.src);
   capImg.src = "";
   captionModal.classList.add("hide");
   const replySnap = replyToMsg ? Object.assign({}, replyToMsg) : null;
-  if (gifUrl) {
-    const m = { t: "img", url: gifUrl, replyTo: replySnap };
+  clearReply();
+  if (safeGifUrl) {
+    const m = { t: "img", url: safeGifUrl, replyTo: replySnap };
     if (caption) m.caption = caption;
-    m.ts = Date.now();
+    m.ts = nextSendTs();
     rememberSentTs(m.ts);
-    if (convo.mode === "dm") {
-      dmSend({ sub: "img", url: gifUrl, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
+    if (targetMode === "dm") {
+      dmSendTo(targetPeer, { sub: "img", url: safeGifUrl, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
     } else {
       socket.send(JSON.stringify(m));
-      sbInsert({ ts: m.ts, sender: myName, type: "img", url: gifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) });
+      sbInsert({ ts: m.ts, sender: myName, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) });
     }
-    clearReply();
     updateSendBtn();
     return;
   }
-  const ph = addUploadPlaceholder("img");
+  const ph = addUploadPlaceholder("img", { host: targetHost });
   try {
     const { url, error } = await Promise.race([
       root.uploadPlugin(blob),
       new Promise((_, reject) => setTimeout(() => reject(new Error("upload timeout")), 30000))
     ]);
-    if (error || !url) { removeUploadPlaceholder(ph); toast("Upload failed: " + (error || "unknown error")); return; }
+    if (error || !url || !String(url).startsWith("https://")) {
+      removeUploadPlaceholder(ph);
+      toast("Upload failed: " + (error || "invalid media URL"));
+      return;
+    }
+    if (!isSocketReadyToSend()) {
+      removeUploadPlaceholder(ph);
+      toast("Disconnected while uploading — please try again");
+      return;
+    }
     const m = { t: "img", url, replyTo: replySnap };
     if (caption) m.caption = caption;
-    m.ts = Date.now();
+    m.ts = nextSendTs();
+    ph.ts = m.ts;
     rememberSentTs(m.ts);
-    if (convo.mode === "dm") {
-      dmSend({ sub: "img", url, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
+    if (targetMode === "dm") {
+      if (!dmSendTo(targetPeer, { sub: "img", url, caption: caption || undefined, replyTo: replySnap, ts: m.ts })) {
+        removeUploadPlaceholder(ph);
+        toast("Couldn't send image");
+        return;
+      }
     } else {
       socket.send(JSON.stringify(m));
       sbInsert({ ts: m.ts, sender: myName, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) });
     }
-    clearReply();
   } catch (e) {
     removeUploadPlaceholder(ph);
     toast("Upload failed. Check your connection and try again.");
@@ -9640,10 +9800,23 @@ function performDelete(id, forceSilent) {
   if (n && !nodeDeletable(n)) return;
   if (convo.mode === "dm") {
     if (!n || !wrapIsMine(n)) return;
-    sbDmMirrorDelete(convo.peer, { ts: n.dataset.ts, from: n.dataset.from });
+    const delTs = Number(n.dataset.ts) || null;
+    const delFrom = n.dataset.from || null;
+    sbDmMirrorDelete(convo.peer, { ts: delTs, from: delFrom });
     n.remove();
     updateBubbleTails();
-    dmSend({ ev: "del", id });
+    const cached = dmFullMsgsByPeer.get(convo.peer);
+    if (cached && cached.length) {
+      const idx = cached.findIndex((x) => x && ((id && String(x.id || "") === String(id)) || (delFrom && delTs != null && x.from === delFrom && Number(x.ts) === delTs)));
+      if (idx !== -1) {
+        cached.splice(idx, 1);
+        const sIdx = dmRenderedStartByPeer.get(convo.peer);
+        const eIdx = dmRenderedEndByPeer.get(convo.peer);
+        if (typeof sIdx === "number" && idx < sIdx) dmRenderedStartByPeer.set(convo.peer, Math.max(0, sIdx - 1));
+        if (typeof eIdx === "number" && idx < eIdx) dmRenderedEndByPeer.set(convo.peer, Math.max(0, eIdx - 1));
+      }
+    }
+    dmSend({ ev: "del", id, ts: delTs, from: delFrom });
     return;
   }
   const isOwn = !!(n && n.dataset.from && wrapIsMine(n));

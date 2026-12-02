@@ -642,43 +642,129 @@ SupaSocket.prototype._presence = function () {
 };
 SupaSocket.prototype._broad = function (obj) {
   var self = this;
-  return self._room.send({ type: "broadcast", event: "msg", payload: obj }).catch(function () {});
+  if (!self._room || self.readyState !== 1) return Promise.resolve("error");
+  try {
+    return self._room.send({ type: "broadcast", event: "msg", payload: obj }).catch(function () { return "error"; });
+  } catch (e) { return Promise.resolve("error"); }
 };
 SupaSocket.prototype._inboxSend = function (name, obj) {
   var self = this;
-  var topic = "inbox-" + String(name).toLowerCase();
+  var lowName = String(name || "").toLowerCase();
+  if (!lowName) return Promise.resolve("error");
+  var topic = "inbox-" + lowName;
   function via(ch) {
     try {
       return ch.send({ type: "broadcast", event: "dm", payload: obj }).catch(function () { return "error"; });
     } catch (e) { return Promise.resolve("error"); }
   }
-  if (self._inbox && self._inboxName && self._inboxName.toLowerCase() === String(name).toLowerCase()) return via(self._inbox);
+  if (self._inboxName && self._inboxName.toLowerCase() === lowName) {
+    var readyP = (self._inbox && self._inboxReady) ? Promise.resolve(true) : self._ensureInbox(self._inboxName);
+    return readyP.then(function (ok) {
+      if (!ok || !self._inbox) return "error";
+      return via(self._inbox);
+    });
+  }
   self._outbox = self._outbox || {};
-  var ch = self._outbox[topic];
-  if (ch) return via(ch);
-  ch = sbClient().channel(topic, { config: { broadcast: { self: true } } });
-  self._outbox[topic] = ch;
-  return new Promise(function (res) {
+  var entry = self._outbox[topic];
+  if (entry) {
+    if (entry.ready) {
+      return via(entry.ch).then(function (res) {
+        if (res === "error") {
+          try { sbClient().removeChannel(entry.ch); } catch (e) {}
+          if (self._outbox[topic] === entry) delete self._outbox[topic];
+        }
+        return res;
+      });
+    }
+    return entry.readyP.then(function (ok) {
+      if (!ok || !self._outbox[topic] || self._outbox[topic] !== entry) return "error";
+      return via(entry.ch);
+    });
+  }
+  var ch = sbClient().channel(topic, { config: { broadcast: { self: true } } });
+  entry = { ch: ch, ready: false, readyP: null };
+  self._outbox[topic] = entry;
+  entry.readyP = new Promise(function (res) {
     var done = false;
-    function fin(v) { if (!done) { done = true; res(v); } }
+    var timer = null;
+    function fin(ok) {
+      if (done) return;
+      done = true;
+      if (timer) { try { clearTimeout(timer); } catch (e) {} timer = null; }
+      if (ok) {
+        entry.ready = true;
+      } else {
+        entry.ready = false;
+        if (self._outbox && self._outbox[topic] === entry) delete self._outbox[topic];
+        try { sbClient().removeChannel(ch); } catch (e) {}
+      }
+      res(ok);
+    }
     try {
       ch.subscribe(function (s) {
-        if (s === "SUBSCRIBED") { via(ch).then(fin); }
-        else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") { delete self._outbox[topic]; fin(false); }
+        if (s === "SUBSCRIBED") {
+          fin(true);
+        } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
+          if (entry.ready) {
+            entry.ready = false;
+            if (self._outbox && self._outbox[topic] === entry) delete self._outbox[topic];
+            try { sbClient().removeChannel(ch); } catch (e) {}
+          } else {
+            fin(false);
+          }
+        }
       });
-      setTimeout(function () { fin(false); }, 8000);
+      timer = setTimeout(function () { fin(false); }, 8000);
     } catch (e) { fin(false); }
+  });
+  return entry.readyP.then(function (ok) {
+    if (!ok) return "error";
+    return via(ch);
   });
 };
 SupaSocket.prototype._ensureInbox = function (name) {
   var self = this;
-  if (self._inbox && self._inboxName === name) return Promise.resolve();
+  var lowName = String(name || "").toLowerCase();
+  if (self._inbox && self._inboxName && self._inboxName.toLowerCase() === lowName) {
+    if (self._inboxReady) return Promise.resolve(true);
+    if (self._inboxReadyP) return self._inboxReadyP;
+  }
   if (self._inbox) { try { sbClient().removeChannel(self._inbox); } catch (e) {} self._inbox = null; }
   self._inboxName = name;
-  var ch = sbClient().channel("inbox-" + String(name).toLowerCase(), { config: { broadcast: { self: true } } });
+  self._inboxReady = false;
+  var ch = sbClient().channel("inbox-" + lowName, { config: { broadcast: { self: true } } });
   self._inbox = ch;
   ch.on("broadcast", { event: "dm" }, function (p) { if (p && p.payload) self._emit(p.payload); });
-  return new Promise(function (res) { ch.subscribe(function () { res(true); }); setTimeout(function () { res(true); }, 4000); });
+  var p = new Promise(function (res) {
+    var done = false;
+    var timer = null;
+    function fin(ok) {
+      if (done) return;
+      done = true;
+      if (timer) { try { clearTimeout(timer); } catch (e) {} timer = null; }
+      if (self._inbox === ch) {
+        self._inboxReady = !!ok;
+        if (!ok) self._inboxReadyP = null;
+      }
+      res(!!ok);
+    }
+    try {
+      ch.subscribe(function (s) {
+        if (s === "SUBSCRIBED") {
+          fin(true);
+        } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
+          if (self._inbox === ch) {
+            self._inboxReady = false;
+            self._inboxReadyP = null;
+          }
+          fin(false);
+        }
+      });
+      timer = setTimeout(function () { fin(false); }, 6000);
+    } catch (e) { fin(false); }
+  });
+  self._inboxReadyP = p;
+  return p;
 };
 SupaSocket.prototype.close = function () {
   try {
@@ -689,6 +775,18 @@ SupaSocket.prototype.close = function () {
   } catch (e) {}
   try { if (this._room) sbClient().removeChannel(this._room); } catch (e) {}
   try { if (this._inbox) sbClient().removeChannel(this._inbox); } catch (e) {}
+  this._inbox = null;
+  this._inboxReady = false;
+  this._inboxReadyP = null;
+  try {
+    if (this._outbox) {
+      for (var ok in this._outbox) {
+        var entry = this._outbox[ok];
+        if (entry && entry.ch) { try { sbClient().removeChannel(entry.ch); } catch (e2) {} }
+      }
+      this._outbox = {};
+    }
+  } catch (e) {}
   this.readyState = 3;
   window.__sockState = 3;
   if (!this._reconnectDone) { var ev = new Event("close"); ev.code = 1000; this.dispatchEvent(ev); }
@@ -698,13 +796,15 @@ SupaSocket.prototype.send = function (str) {
   var m;
   try { m = JSON.parse(str); } catch (e) { return; }
   if (!m || typeof m.t !== "string") return;
+  if (self.readyState !== 1 || !self._room) return;
   if (!self._named || !self._myName) return;
   var now = Date.now();
   if (m.t === "chat" || m.t === "img" || m.t === "voice") {
     var text = String(m.text || "").trim().slice(0, 500);
     if (m.t === "chat" && !text) return;
     if ((m.t === "img" || m.t === "voice") && String(m.url || "").indexOf("https://") !== 0) return;
-    var msg = { t: m.t, from: self._myName, id: now + "-" + Math.floor(Math.random() * 1000), ts: Number(m.ts) || now };
+    var msgId = (typeof m.id === "string" && m.id.trim()) ? m.id.trim().slice(0, 64) : (now + "-" + Math.floor(Math.random() * 1000));
+    var msg = { t: m.t, from: self._myName, id: msgId, ts: Number(m.ts) || now };
     if (self._myUid) msg.uid = self._myUid;
     if (m.t === "chat") msg.text = text;
     else {
@@ -913,15 +1013,17 @@ SupaSocket.prototype._dmSend = function (m) {
     return;
   }
   if (m.ev === "del" || m.ev === "delete") {
-    var p = { t: "dm", peer: self._myName, ev: "del", id: String(m.id || ""), from: self._myName, ts: now };
+    var delMts = m.ts != null ? Number(m.ts) : (m.mts != null ? Number(m.mts) : null);
+    var p = { t: "dm", peer: self._myName, ev: "del", id: String(m.id || ""), from: self._myName, mts: delMts, ts: now };
     self._inboxSend(to, p);
-    self._inboxSend(self._myName, { t: "dm", peer: to, ev: "del", id: String(m.id || ""), from: self._myName, ts: now });
+    self._inboxSend(self._myName, { t: "dm", peer: to, ev: "del", id: String(m.id || ""), from: self._myName, mts: delMts, ts: now });
     return;
   }
   if (m.ev === "edit") {
-    var pe = { t: "dm", peer: self._myName, ev: "edit", id: String(m.id || ""), from: self._myName, text: String(m.text || "").slice(0, 500), ts: now };
+    var editMts = m.ts != null ? Number(m.ts) : (m.mts != null ? Number(m.mts) : null);
+    var pe = { t: "dm", peer: self._myName, ev: "edit", id: String(m.id || ""), from: self._myName, mts: editMts, text: String(m.text || "").slice(0, 500), ts: now };
     self._inboxSend(to, pe);
-    self._inboxSend(self._myName, { t: "dm", peer: to, ev: "edit", id: String(m.id || ""), from: self._myName, text: String(m.text || "").slice(0, 500), ts: now });
+    self._inboxSend(self._myName, { t: "dm", peer: to, ev: "edit", id: String(m.id || ""), from: self._myName, mts: editMts, text: String(m.text || "").slice(0, 500), ts: now });
     return;
   }
   if (m.ev === "react") {
@@ -930,7 +1032,8 @@ SupaSocket.prototype._dmSend = function (m) {
   }
   if (m.ev) return;
   var sub = m.sub === "img" || m.sub === "voice" ? m.sub : "chat";
-  var msg = { t: "dm", sub: sub, from: self._myName, ts: Number(m.ts) || now, id: "d" + now + "-" + Math.floor(Math.random() * 1000) };
+  var dmId = (typeof m.id === "string" && m.id.trim()) ? m.id.trim().slice(0, 64) : ("d" + now + "-" + Math.floor(Math.random() * 1000));
+  var msg = { t: "dm", sub: sub, from: self._myName, ts: Number(m.ts) || now, id: dmId };
   if (self._myUid) msg.uid = self._myUid;
   if (sub === "chat") {
     msg.text = String(m.text || "").trim().slice(0, 500);
@@ -945,7 +1048,11 @@ SupaSocket.prototype._dmSend = function (m) {
   var a = Object.assign({}, msg, { peer: self._myName });
   var b = Object.assign({}, msg, { peer: to });
   self._inboxSend(to, a);
-  if (to !== self._myName) self._inboxSend(self._myName, b);
+  if (to !== self._myName) {
+    self._inboxSend(self._myName, b).then(function (res) {
+      if (res !== "ok") self._emit(b);
+    });
+  }
 };
 SupaSocket.prototype.rpc = {};
 SupaSocket.prototype.rpc.getBanned = function () {
