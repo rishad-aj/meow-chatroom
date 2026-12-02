@@ -4254,6 +4254,7 @@ function renderAdminUsers() {
     const av = el("span", "asAvatar" + (u.isAdminUser ? " adminAvatar" : ""));
     paintAvatar(av, u.name);
     av.removeAttribute("title");
+    if (u.online && !u.banned) av.appendChild(el("span", "asOnlineDot"));
     row.appendChild(av);
 
     const main = el("div", "asUserMain");
@@ -4263,19 +4264,31 @@ function renderAdminUsers() {
     else if (u.verified) top.appendChild(verifiedBadgeEl());
     main.appendChild(top);
 
-    const tags = el("div", "asUserTags");
-    if (u.isAdminUser) tags.appendChild(el("span", "asTag asTagAdmin", "Admin"));
-    if (u.online) tags.appendChild(el("span", "asTag asTagOnline", "Online"));
-    if (u.verified && !u.isAdminUser) tags.appendChild(el("span", "asTag asTagVerified", "Verified"));
-    if (u.banned) tags.appendChild(el("span", "asTag asTagBanned", "Banned"));
-    if (u.fake) tags.appendChild(el("span", "asTag asTagFake", "Fake"));
-    if (tags.childNodes.length) main.appendChild(tags);
+    const metaParts = [];
+    if (u.isAdminUser) metaParts.push("Admin");
+    if (u.banned) metaParts.push("Banned");
+    else metaParts.push(u.online ? "Online" : "Offline");
+    if (u.verified && !u.isAdminUser) metaParts.push("Verified");
+    if (u.fake) metaParts.push("Simulated");
+    const metaEl = el("div", "asUserMeta" + (u.banned ? " isBanned" : u.online ? " isOnline" : ""), metaParts.join(" · "));
+    main.appendChild(metaEl);
+
+    if (!u.fake && typeof openProfilePage === "function") {
+      const openProf = () => {
+        adminSide.classList.add("hide");
+        openProfilePage(u.name);
+      };
+      av.classList.add("asTap");
+      main.classList.add("asTap");
+      av.addEventListener("click", openProf);
+      main.addEventListener("click", openProf);
+    }
     row.appendChild(main);
 
     if (!u.isAdminUser) {
       const acts = el("div", "asUserActs");
       if (!u.banned && !u.fake) {
-        const dmBtn = el("button", "asBtn asBtnSoft asBtnXs", "DM");
+        const dmBtn = el("button", "asTextAct", "Message");
         dmBtn.type = "button";
         dmBtn.addEventListener("click", () => {
           adminSide.classList.add("hide");
@@ -4284,7 +4297,7 @@ function renderAdminUsers() {
         acts.appendChild(dmBtn);
       }
       if (!u.banned) {
-        const verBtn = el("button", "asBtn " + (u.verified ? "asBtnSoft" : "asBtnPrimary") + " asBtnXs", u.verified ? "Unverify" : "Verify");
+        const verBtn = el("button", "asTextAct" + (u.verified ? " muted" : ""), u.verified ? "Unverify" : "Verify");
         verBtn.type = "button";
         verBtn.addEventListener("click", async () => {
           if (!socket || socket.readyState !== 1) return;
@@ -4305,7 +4318,7 @@ function renderAdminUsers() {
         });
         acts.appendChild(verBtn);
       }
-      const banBtn = el("button", "asBtn " + (u.banned ? "asBtnSuccess" : "asBtnDanger") + " asBtnXs", u.banned ? "Unban" : "Ban");
+      const banBtn = el("button", "asTextAct " + (u.banned ? "" : "danger"), u.banned ? "Unban" : "Ban");
       banBtn.type = "button";
       banBtn.addEventListener("click", async () => {
         if (!socket || socket.readyState !== 1) return;
@@ -4458,21 +4471,25 @@ if (asUnpinBtn) {
   });
 }
 if (asClearRoomBtn) {
+  const clearLbl = document.getElementById("asClearRoomLabel");
   asClearRoomBtn.addEventListener("click", async () => {
     if (!isAdmin() || !socket || socket.readyState !== 1) { toast("Not connected"); return; }
     if (!asClearRoomArmed) {
       asClearRoomArmed = true;
-      asClearRoomBtn.textContent = "Tap again to wipe";
+      if (clearLbl) clearLbl.textContent = "Tap again to clear room chat";
+      else asClearRoomBtn.textContent = "Tap again to clear room chat";
       clearTimeout(asClearRoomTimer);
       asClearRoomTimer = setTimeout(() => {
         asClearRoomArmed = false;
-        asClearRoomBtn.textContent = "Clear Chat";
+        if (clearLbl) clearLbl.textContent = "Clear room chat";
+        else asClearRoomBtn.textContent = "Clear room chat";
       }, 4000);
       return;
     }
     asClearRoomArmed = false;
     clearTimeout(asClearRoomTimer);
-    asClearRoomBtn.textContent = "Clear Chat";
+    if (clearLbl) clearLbl.textContent = "Clear room chat";
+    else asClearRoomBtn.textContent = "Clear room chat";
     try {
       const r = await socket.rpc.clearAll("");
       if (r === "ok") toast("Room chat history cleared for everyone");
@@ -4545,13 +4562,13 @@ function buildDeletedRow(rec) {
   const info = el("div", "asDelHeadInfo");
   const topRow = el("div", "asDelTopRow");
   topRow.appendChild(el("span", "asDelWho", senderName));
-  topRow.appendChild(el("span", "asDelKind", delRecKind(rec)));
+  topRow.appendChild(el("span", "asDelKind", "· " + delRecKind(rec)));
   topRow.appendChild(el("span", "asDelWhen", fmtTimeShort(rec.ts || rec.at)));
   info.appendChild(topRow);
   const by = el("div", "asDelBy");
   by.textContent = rec.self
-    ? senderName + " deleted their own " + delRecKind(rec)
-    : (rec.by || "a moderator") + " deleted this " + delRecKind(rec);
+    ? "Unsent by " + senderName
+    : "Deleted by " + (rec.by || "moderator");
   info.appendChild(by);
   head.appendChild(info);
   row.appendChild(head);
@@ -4562,6 +4579,7 @@ function buildDeletedRow(rec) {
     const im = el("img", "asDelImg");
     im.src = safeUrl;
     im.loading = "lazy";
+    im.referrerPolicy = "no-referrer";
     im.alt = "";
     im.addEventListener("click", () => openLightbox(safeUrl));
     body.appendChild(im);
@@ -4582,7 +4600,7 @@ function buildDeletedRow(rec) {
   const foot = el("div", "asDelFoot");
   const copyVal = String(rec.text || rec.caption || "");
   if (copyVal) {
-    const copyB = el("button", "asBtn asBtnSoft asBtnXs", "Copy");
+    const copyB = el("button", "asTextAct muted", "Copy");
     copyB.type = "button";
     copyB.addEventListener("click", () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -4595,7 +4613,7 @@ function buildDeletedRow(rec) {
   }
   if (senderName && senderName !== "unknown" && senderName.toLowerCase() !== "admin" && !isDeletedName(senderName)) {
     const isB = bannedNames.has(senderName);
-    const modB = el("button", "asBtn " + (isB ? "asBtnSuccess" : "asBtnDanger") + " asBtnXs", isB ? "Unban" : "Ban user");
+    const modB = el("button", "asTextAct" + (isB ? "" : " danger"), isB ? "Unban" : "Ban user");
     modB.type = "button";
     modB.addEventListener("click", async () => {
       if (!socket || socket.readyState !== 1) return;
@@ -4723,14 +4741,14 @@ if (asDelClearBtn) {
     if (!isAdmin() || !socket || socket.readyState !== 1) { toast("Not connected"); return; }
     if (!asDelClearArmed) {
       asDelClearArmed = true;
-      asDelClearBtn.textContent = "Tap again to erase";
+      asDelClearBtn.textContent = "Confirm clear";
       clearTimeout(asDelClearTimer);
-      asDelClearTimer = setTimeout(() => { asDelClearArmed = false; asDelClearBtn.textContent = "Clear archive"; }, 4000);
+      asDelClearTimer = setTimeout(() => { asDelClearArmed = false; asDelClearBtn.textContent = "Clear"; }, 4000);
       return;
     }
     asDelClearArmed = false;
     clearTimeout(asDelClearTimer);
-    asDelClearBtn.textContent = "Clear archive";
+    asDelClearBtn.textContent = "Clear";
     try { await socket.rpc.clearDeleted(""); toast("Deleted-message archive erased"); } catch (e) {}
     loadDeletedMessages();
   });
@@ -4765,10 +4783,10 @@ function refreshFakeList() {
     row.appendChild(left);
 
     const btns = el("div", "asFakeItemBtns");
-    const sendB = el("button", "asBtn asBtnPrimary asBtnXs", "Send as");
+    const sendB = el("button", "asTextAct", n === selectedFake ? "Active" : "Send as");
     sendB.type = "button";
     sendB.addEventListener("click", (e) => { e.stopPropagation(); selectFake(n); asFakeMsg.focus(); });
-    const delB = el("button", "asBtn asBtnDanger asBtnXs", "Remove");
+    const delB = el("button", "asTextAct danger", "Remove");
     delB.type = "button";
     delB.addEventListener("click", (e) => {
       e.stopPropagation();
