@@ -80,7 +80,7 @@
           <div id="titleRow">
             <div id="chatTitle">Chat Room</div>
             <button id="titleEditBtn" class="hide" title="Edit chat title" aria-label="Edit chat title">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/></svg>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
             </button>
             
           </div>
@@ -367,6 +367,169 @@
     </div>
   </section>
 
+  <section id="profilePage" class="hide" aria-label="Profile">
+    <header id="profHead">
+      <button id="profBackBtn" type="button" class="profGlassBtn" title="Back" aria-label="Back">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div id="profHeadTitle" class="profHeadTitle">Profile</div>
+      <div class="profHeadActions">
+        <button id="profEditBtn" type="button" class="profGlassBtn hide" title="Edit profile" aria-label="Edit profile">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+        </button>
+        <button id="profShareBtn" type="button" class="profGlassBtn" title="Copy username" aria-label="Copy username">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="profScroll">
+      <div id="profHero" class="profHero" data-color="">
+        <div class="profHeroInner">
+          <div class="profAvatarWrap">
+            <div id="profAvatar" class="profAvatar" role="button" tabindex="0" aria-label="Profile photo">?</div>
+            <span id="profOnlineDot" class="profOnlineDot hide" aria-hidden="true"></span>
+            <button id="profPhotoBtn" type="button" class="profPhotoBtn hide" title="Change profile photo" aria-label="Change profile photo">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3"/></svg>
+            </button>
+            <input type="file" id="profPhotoInput" accept="image/*" hidden>
+          </div>
+          <div class="profNameRow">
+            <h1 id="profName" class="profName">Guest</h1>
+            <span id="profBadge" class="profBadge"></span>
+          </div>
+          <div id="profStatus" class="profStatus">offline</div>
+          <div id="profActions" class="profActions" role="group" aria-label="Profile actions"></div>
+        </div>
+      </div>
+
+      <div id="profInner" class="profInner">
+        <div class="profColMain">
+          <div class="profCard" id="profInfoCard">
+            <button type="button" class="profRow profRowTap" id="profHandleRow">
+              <div class="profRowBody">
+                <div id="profHandleVal" class="profRowVal">@guest</div>
+                <div class="profRowLbl">Username</div>
+              </div>
+              <span class="profRowIcon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </span>
+            </button>
+
+            <div class="profRow" id="profBioRow">
+              <div class="profRowBody">
+                <div id="profBioVal" class="profRowVal profBioText">Add a few words about yourself</div>
+                <div class="profRowLbl">Bio</div>
+              </div>
+              <button type="button" id="profBioEditToggle" class="profTextBtn hide">Edit</button>
+            </div>
+
+            <div id="profBioEditor" class="profBioEditor hide">
+              <textarea id="profBioInput" class="profBioInput" maxlength="140" rows="3" placeholder="Write a short bio (up to 140 characters)…"></textarea>
+              <div class="profBioFoot">
+                <span id="profBioCount" class="profBioCount">0 / 140</span>
+                <div class="profBioBtns">
+                  <button type="button" id="profBioCancelBtn" class="profMiniBtn">Cancel</button>
+                  <button type="button" id="profBioSaveBtn" class="profMiniBtn primary">Save</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="profRow" id="profMetaRow">
+              <div class="profRowBody">
+                <div id="profRoleVal" class="profRowVal">Community member</div>
+                <div id="profStatsSub" class="profRowLbl">Loading activity…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="profCard hide" id="profColorCard">
+            <div class="profCardHead">
+              <div class="profCardHeadTitle">Profile Color</div>
+              <div class="profCardHeadSub">Visible on your profile header</div>
+            </div>
+            <div id="profSwatches" class="profSwatches" role="radiogroup" aria-label="Profile color">
+              <button type="button" class="profSwatch" data-color="" title="Default" aria-label="Default color"></button>
+              <button type="button" class="profSwatch" data-color="blue" title="Ocean Blue" aria-label="Ocean Blue"></button>
+              <button type="button" class="profSwatch" data-color="violet" title="Violet" aria-label="Violet"></button>
+              <button type="button" class="profSwatch" data-color="coral" title="Coral" aria-label="Coral"></button>
+              <button type="button" class="profSwatch" data-color="emerald" title="Emerald" aria-label="Emerald"></button>
+              <button type="button" class="profSwatch" data-color="amber" title="Amber" aria-label="Amber"></button>
+              <button type="button" class="profSwatch" data-color="rose" title="Rose" aria-label="Rose"></button>
+              <button type="button" class="profSwatch" data-color="cyan" title="Cyan" aria-label="Cyan"></button>
+            </div>
+          </div>
+
+          <div class="profCard hide" id="profAccountCard">
+            <button type="button" class="profRow profRowTap" id="profEditAccountBtn">
+              <span class="profActIco blue">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></svg>
+              </span>
+              <div class="profRowBody">
+                <div class="profRowVal">Edit username &amp; photo</div>
+                <div class="profRowLbl">Update display name or remove picture</div>
+              </div>
+              <svg class="setChevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+            <button type="button" class="profRow profRowTap hide" id="profChangePassBtn">
+              <span class="profActIco slate">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="11" width="15" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
+              </span>
+              <div class="profRowBody">
+                <div class="profRowVal">Change password</div>
+                <div class="profRowLbl">Update your account password</div>
+              </div>
+              <svg class="setChevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+            <button type="button" class="profRow profRowTap" id="profOpenSettingsBtn">
+              <span class="profActIco violet">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+              </span>
+              <div class="profRowBody">
+                <div class="profRowVal">App settings</div>
+                <div class="profRowLbl">Theme, text size, notifications &amp; translation</div>
+              </div>
+              <svg class="setChevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+            <button type="button" class="profRow profRowTap hide" id="profAdminBtn">
+              <span class="profActIco gold">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.5s7.5-3.3 7.5-9.5V5.2L12 2.5 4.5 5.2V12c0 6.2 7.5 9.5 7.5 9.5z"/><path d="M9.2 12l2 2 3.8-4"/></svg>
+              </span>
+              <div class="profRowBody">
+                <div class="profRowVal">Admin panel</div>
+                <div class="profRowLbl">Manage room, users, announcements &amp; archive</div>
+              </div>
+              <svg class="setChevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="profColMedia">
+          <div class="profCard profMediaCard" id="profMediaCard">
+            <div class="profTabs" id="profTabs" role="tablist" aria-label="Shared content">
+              <button type="button" class="profTab hide" data-tab="members" id="profTabMembers" role="tab" aria-selected="false">
+                <span>Members</span><span class="profTabNum" id="profCountMembers">0</span>
+              </button>
+              <button type="button" class="profTab active" data-tab="media" role="tab" aria-selected="true">
+                <span>Media</span><span class="profTabNum" id="profCountMedia">0</span>
+              </button>
+              <button type="button" class="profTab" data-tab="voice" role="tab" aria-selected="false">
+                <span>Voice</span><span class="profTabNum" id="profCountVoice">0</span>
+              </button>
+              <button type="button" class="profTab" data-tab="links" role="tab" aria-selected="false">
+                <span>Links</span><span class="profTabNum" id="profCountLinks">0</span>
+              </button>
+              <button type="button" class="profTab" data-tab="messages" id="profTabMsgs" role="tab" aria-selected="false">
+                <span>Messages</span><span class="profTabNum" id="profCountMsgs">0</span>
+              </button>
+            </div>
+            <div id="profMediaBody" class="profMediaBody"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <nav id="bottomMenu" class="hide" aria-label="Bottom navigation">
     <button type="button" class="bmBtn active" id="bmChatsBtn" data-tab="chats" aria-label="Chats">
       <span class="bmIconWrap">
@@ -396,7 +559,7 @@
       </span>
       <span class="bmLabel">Search</span>
     </button>
-    <button type="button" class="bmBtn" id="bmProfileBtn" data-tab="profile" aria-label="Edit profile">
+    <button type="button" class="bmBtn" id="bmProfileBtn" data-tab="profile" aria-label="Profile">
       <span class="bmIconWrap">
         <span id="bmAvatar" class="bmAvatar">?</span>
       </span>
@@ -716,13 +879,20 @@
 
   <div id="lightbox" class="hide">
     <div id="lbBackdrop"></div>
+    <div id="lbTitle" class="hide"></div>
     <img id="lbImg" alt="Image">
     <button id="lbCloseBtn" title="Close" aria-label="Close">
       <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
-    <button id="lbDlBtn" title="Download" aria-label="Download">
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 20h16"/></svg>
-    </button>
+    <div id="lbBar">
+      <button id="lbProfileBtn" type="button" class="hide" title="Open profile" aria-label="Open profile">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.6"/><path d="M5 19.5a7 7 0 0 1 14 0"/></svg>
+        <span>Open profile</span>
+      </button>
+      <button id="lbDlBtn" type="button" title="Download" aria-label="Download">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 20h16"/></svg>
+      </button>
+    </div>
   </div>
 
   <div id="adminSide" class="modal hide" role="dialog" aria-modal="true" aria-labelledby="asTitle">

@@ -249,6 +249,7 @@ let onlineTimer = null;
 let currentIconUrl = "";
 function applyIcon(url) {
   currentIconUrl = url || "";
+  if (typeof syncProfilePage === "function") syncProfilePage();
   if (convo.mode !== "room") return;
   avatar.style.background = "";
   avatar.style.backgroundImage = currentIconUrl ? 'url("' + currentIconUrl.replace(/"/g, '\\"') + '")' : "";
@@ -259,11 +260,30 @@ function applyIcon(url) {
   avatar.classList.toggle("hasPfp", !!currentIconUrl);
 }
 avatar.addEventListener("click", (e) => {
-  // In a private chat the header avatar is the other person, not the group.
+  if (e.target.closest("#iconBtn")) return;
+  if (typeof openProfilePage === "function") {
+    e.stopPropagation();
+    if (convo.mode === "dm" && convo.peer) openProfilePage(convo.peer);
+    else openProfilePage("__room__");
+    return;
+  }
   const url = convo.mode === "dm" ? pfpFor(convo.peer) : currentIconUrl;
-  if (!url || e.target.closest("#iconBtn")) return;
+  if (!url) return;
   openLightbox(url);
 });
+const topbarHeaderEl = document.getElementById("topbar");
+if (topbarHeaderEl) {
+  topbarHeaderEl.addEventListener("click", (e) => {
+    if (selectionMode || (typeof msgSearchOpen !== "undefined" && msgSearchOpen)) return;
+    if (e.target.closest("#backBtn, #topRight, #iconBtn, #titleEditBtn, #selBar, #searchBar, button")) return;
+    if (typeof openProfilePage !== "function") return;
+    if (convo.mode === "dm" && convo.peer) {
+      openProfilePage(convo.peer);
+    } else if (convo.mode === "room") {
+      openProfilePage("__room__");
+    }
+  });
+}
 const field = document.getElementById("field");
 const recBar = document.getElementById("recBar");
 const composeBar = document.getElementById("composeBar");
@@ -1072,6 +1092,7 @@ function setRoomTitle(t) {
     chatTitle.textContent = roomTitleText;
     avatarLetter.textContent = (roomTitleText.trim().charAt(0) || "C").toUpperCase();
   }
+  if (typeof syncProfilePage === "function") syncProfilePage();
 }
 // One place decides what the header shows, because both the avatar area and the
 // two title buttons are shared between the room and a private chat.
@@ -1105,6 +1126,7 @@ function applyHeader() {
       titleEditBtn.classList.remove("hide");
     }
   }
+  appHost.classList.toggle("dmMode", convo.mode === "dm");
   syncBackIcon();
 }
 function retargetTailObserver() {
@@ -2220,7 +2242,7 @@ const DEL_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" str
 const DELNOTE_SVG = '<svg fill="currentColor" viewBox="0 0 1920 1920" xmlns="http://www.w3.org/2000/svg"><path d="M213.333 960c0-167.36 56-321.707 149.44-446.4L1406.4 1557.227c-124.693 93.44-279.04 149.44-446.4 149.44-411.627 0-746.667-335.04-746.667-746.667m1493.334 0c0 167.36-56 321.707-149.44 446.4L513.6 362.773c124.693-93.44 279.04-149.44 446.4-149.44 411.627 0 746.667 335.04 746.667 746.667M960 0C429.76 0 0 429.76 0 960s429.76 960 960 960 960-429.76 960-960S1490.24 0 960 0" fill-rule="evenodd"></path></svg>';
 const REPLY_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19l-7-7 7-7M2 12h13a7 7 0 0 1 7 7v1"/></svg>';
 const REPLY_COUNT_SVG = '<svg viewBox="1.4 1.9 16.4 13.3" width="10" height="8" fill="currentColor" aria-hidden="true"><path d="M8.5 5.2V2.6a.6.6 0 0 0-1-.45L1.75 7.45a.7.7 0 0 0 0 1.04l5.75 5.3a.6.6 0 0 0 1-.44v-2.7c3.95 0 6.55 1.25 8.4 4.1.2.32.7.15.65-.23-.55-4.8-3.4-9.32-9.05-9.32z"/></svg>';
-const EDIT_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/></svg>';
+const EDIT_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
 const PIN_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l1 7 3 3v2H5v-2l3-3z"/><path d="M12 16v5"/></svg>';
 const FLAG_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 21V3.5"/><path d="M5.5 3.5h11l-2.2 4.2L16.5 12H5.5"/></svg>';
 const COPY_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
@@ -3691,7 +3713,16 @@ function ensureOnlineClickable() {
   if (onlineClickable) return;
   onlineClickable = true;
   onlineSub.classList.add("adminOn");
-  onlineSub.addEventListener("click", openOnlineList);
+  onlineSub.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (convo.mode === "dm" && convo.peer && typeof openProfilePage === "function") {
+      openProfilePage(convo.peer);
+    } else if (convo.mode === "room" && typeof openProfilePage === "function") {
+      openProfilePage("__room__", { tab: "members" });
+    } else {
+      openOnlineList();
+    }
+  });
 }
 ensureOnlineClickable();
 
@@ -5609,9 +5640,24 @@ function addImgBubble(m) {
 
 const lightbox = document.getElementById("lightbox");
 const lbImg = document.getElementById("lbImg");
+const lbTitle = document.getElementById("lbTitle");
+const lbProfileBtn = document.getElementById("lbProfileBtn");
 let lbOrigUrl = "";
-function openLightbox(url) {
+let lbProfileTarget = "";
+function openLightbox(url, opts) {
+  const o = (opts && typeof opts === "object") ? opts : {};
   lbOrigUrl = url || "";
+  lbProfileTarget = String(o.profileName || "").trim();
+  const displayTitle = String(
+    o.title || (lbProfileTarget === "__room__" ? (roomTitleText || "Chat Room") : lbProfileTarget)
+  ).trim();
+  if (lbTitle) {
+    lbTitle.textContent = displayTitle;
+    lbTitle.classList.toggle("hide", !displayTitle);
+  }
+  if (lbProfileBtn) {
+    lbProfileBtn.classList.toggle("hide", !lbProfileTarget);
+  }
   const giphy = giphyMediaUrls(url);
   lbImg.onerror = () => {
     lbImg.onerror = null;
@@ -5635,10 +5681,21 @@ function closeLightbox() {
   lbImg.onerror = null;
   lbImg.src = "";
   lbOrigUrl = "";
+  lbProfileTarget = "";
+  if (lbTitle) { lbTitle.textContent = ""; lbTitle.classList.add("hide"); }
+  if (lbProfileBtn) lbProfileBtn.classList.add("hide");
 }
 document.getElementById("lbBackdrop").addEventListener("click", closeLightbox);
 document.getElementById("lbImg").addEventListener("click", closeLightbox);
 document.getElementById("lbCloseBtn").addEventListener("click", closeLightbox);
+if (lbProfileBtn) {
+  lbProfileBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const target = lbProfileTarget;
+    closeLightbox();
+    if (target && typeof openProfilePage === "function") openProfilePage(target);
+  });
+}
 document.getElementById("lbDlBtn").addEventListener("click", () => {
   downloadImage(lbOrigUrl || lbImg.src, "image");
 });
@@ -5648,12 +5705,26 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("click", (e) => {
   const av = e.target && e.target.closest ? e.target.closest(".msgAvatar:not(.spacer), .pAvatar") : null;
   if (!av || av.closest("#app.selMode")) return;
+  const msgWrap = av.closest(".msg");
+  const pRow = av.closest(".pRow");
+  const isRoomAv = av.classList.contains("roomAv");
+  const rawWho = isRoomAv ? "__room__" : String(
+    (msgWrap && msgWrap.dataset && msgWrap.dataset.from) ||
+    (pRow && pRow.dataset && pRow.dataset.peer) ||
+    ""
+  ).trim();
+  const profileName = (rawWho && rawWho.toLowerCase() !== "deleted account") ? rawWho : "";
   const img = av.querySelector("img.avImg, img");
   const url = img && img.src ? img.src : "";
-  if (!url) return;
-  e.preventDefault();
-  e.stopPropagation();
-  openLightbox(url);
+  if (url) {
+    e.preventDefault();
+    e.stopPropagation();
+    openLightbox(url, { profileName });
+  } else if (av.classList.contains("msgAvatar") && profileName && typeof openProfilePage === "function") {
+    e.preventDefault();
+    e.stopPropagation();
+    openProfilePage(profileName);
+  }
 }, true);
 function buildMessageDom(m, grouped) {
   if (m.t === "delnote") return buildDelNote(m);
@@ -6707,16 +6778,24 @@ function handleMessage(m) {
     applyIcon(m.url);
   } else if (m.t === "pfp") {
     setPfpLocal(String(m.name || ""), String(m.url || ""));
+    if (typeof syncProfilePage === "function") syncProfilePage();
+  } else if (m.t === "profile") {
+    const pname = String(m.name || "").trim();
+    if (pname && typeof setProfileLocal === "function") {
+      setProfileLocal(pname, String(m.bio || ""), String(m.color || ""));
+    }
   } else if (m.t === "verified") {
     const vname = String(m.name || "");
     if (!vname) return;
     verifiedSet.add(vname);
     refreshVerifiedUI();
+    if (typeof syncProfilePage === "function") syncProfilePage();
   } else if (m.t === "unverified") {
     const vname = String(m.name || "");
     if (!vname) return;
     verifiedSet.delete(vname);
     refreshVerifiedUI();
+    if (typeof syncProfilePage === "function") syncProfilePage();
   }
 }
 
@@ -7878,6 +7957,14 @@ function connect() {  // Exactly one live socket at a time. A reconnect replaces
           try {
             const varr = JSON.parse(v);
             if (Array.isArray(varr)) { verifiedSet.clear(); for (const n of varr) verifiedSet.add(n); refreshVerifiedUI(); }
+          } catch (e) {}
+        }).catch(() => {}),
+        (s.rpc.getProfiles ? s.rpc.getProfiles("") : Promise.resolve("{}")).then((raw) => {
+          try {
+            const pm = JSON.parse(raw);
+            if (pm && typeof pm === "object" && typeof mergeProfilesRemote === "function") {
+              mergeProfilesRemote(pm);
+            }
           } catch (e) {}
         }).catch(() => {})
       ]);
@@ -10938,6 +11025,7 @@ function syncSettingsPage() {
 
 function openSettingsPage() {
   if (!settingsPage) return;
+  if (typeof closeProfilePage === "function") closeProfilePage(true);
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   menuPop.classList.add("hide");
   translatePop.classList.add("hide");
@@ -10967,7 +11055,10 @@ if (settingsBackBtn) {
   settingsBackBtn.addEventListener("click", () => closeSettingsPage());
 }
 if (setProfileCard) {
-  setProfileCard.addEventListener("click", () => nickItem.click());
+  setProfileCard.addEventListener("click", () => {
+    if (typeof openProfilePage === "function") openProfilePage();
+    else nickItem.click();
+  });
 }
 if (setEditProfileBtn) {
   setEditProfileBtn.addEventListener("click", () => nickItem.click());
@@ -11040,7 +11131,10 @@ if (setClearChatBtn && clearItem) {
 }
 if (nickOkBtn) {
   nickOkBtn.addEventListener("click", () => {
-    setTimeout(syncSettingsPage, 350);
+    setTimeout(() => {
+      syncSettingsPage();
+      if (typeof syncProfilePage === "function") syncProfilePage();
+    }, 350);
   });
 }
 document.addEventListener("keydown", (e) => {
@@ -11050,11 +11144,969 @@ document.addEventListener("keydown", (e) => {
     tacModal.classList.remove("viewOnly");
     return;
   }
+  const anyModalOpen = !!document.querySelector(".modal:not(.hide)");
+  if (anyModalOpen) return;
+  if (profilePage && !profilePage.classList.contains("hide")) {
+    closeProfilePage();
+    return;
+  }
   if (settingsPage && !settingsPage.classList.contains("hide")) {
-    const anyModalOpen = !!document.querySelector(".modal:not(.hide)");
-    if (!anyModalOpen) closeSettingsPage();
+    closeSettingsPage();
   }
 });
+
+/* ---------- Telegram-style profile page ---------- */
+const PROFILE_META_LS_KEY = "tgProfiles_" + (window.generatorName || "chat");
+let profileMap = (() => {
+  try {
+    const raw = lsGet(PROFILE_META_LS_KEY);
+    const p = raw ? JSON.parse(raw) : {};
+    return p && typeof p === "object" ? p : {};
+  } catch (e) { return {}; }
+})();
+function saveProfileMap() {
+  try { lsSet(PROFILE_META_LS_KEY, JSON.stringify(profileMap)); } catch (e) {}
+}
+function getProfileMeta(name) {
+  const n = String(name || "").trim();
+  if (!n) return { bio: "", color: "" };
+  if (profileMap[n] && typeof profileMap[n] === "object") {
+    return { bio: String(profileMap[n].bio || ""), color: String(profileMap[n].color || "") };
+  }
+  const low = n.toLowerCase();
+  for (const k of Object.keys(profileMap)) {
+    if (k.toLowerCase() === low && profileMap[k] && typeof profileMap[k] === "object") {
+      return { bio: String(profileMap[k].bio || ""), color: String(profileMap[k].color || "") };
+    }
+  }
+  return { bio: "", color: "" };
+}
+function setProfileLocal(name, bio, color) {
+  const n = String(name || "").trim();
+  if (!n) return;
+  const b = String(bio || "").trim().slice(0, 140);
+  const c = String(color || "").trim().toLowerCase();
+  if (!b && !c) delete profileMap[n];
+  else profileMap[n] = { bio: b, color: c };
+  saveProfileMap();
+  if (typeof syncProfilePage === "function") syncProfilePage();
+}
+function mergeProfilesRemote(obj) {
+  if (!obj || typeof obj !== "object") return;
+  profileMap = {};
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (k && v && typeof v === "object") {
+      profileMap[k] = { bio: String(v.bio || "").slice(0, 140), color: String(v.color || "") };
+    }
+  }
+  saveProfileMap();
+  if (typeof syncProfilePage === "function") syncProfilePage();
+}
+
+const profilePage = document.getElementById("profilePage");
+const profBackBtn = document.getElementById("profBackBtn");
+const profHeadTitle = document.getElementById("profHeadTitle");
+const profEditBtn = document.getElementById("profEditBtn");
+const profShareBtn = document.getElementById("profShareBtn");
+const profScroll = document.getElementById("profScroll");
+const profHero = document.getElementById("profHero");
+const profAvatar = document.getElementById("profAvatar");
+const profOnlineDot = document.getElementById("profOnlineDot");
+const profPhotoBtn = document.getElementById("profPhotoBtn");
+const profPhotoInput = document.getElementById("profPhotoInput");
+const profNameEl = document.getElementById("profName");
+const profBadgeEl = document.getElementById("profBadge");
+const profStatusEl = document.getElementById("profStatus");
+const profActionsEl = document.getElementById("profActions");
+const profHandleRow = document.getElementById("profHandleRow");
+const profHandleVal = document.getElementById("profHandleVal");
+const profBioRow = document.getElementById("profBioRow");
+const profBioVal = document.getElementById("profBioVal");
+const profBioEditToggle = document.getElementById("profBioEditToggle");
+const profBioEditor = document.getElementById("profBioEditor");
+const profBioInput = document.getElementById("profBioInput");
+const profBioCount = document.getElementById("profBioCount");
+const profBioCancelBtn = document.getElementById("profBioCancelBtn");
+const profBioSaveBtn = document.getElementById("profBioSaveBtn");
+const profRoleVal = document.getElementById("profRoleVal");
+const profStatsSub = document.getElementById("profStatsSub");
+const profColorCard = document.getElementById("profColorCard");
+const profSwatches = document.getElementById("profSwatches");
+const profAccountCard = document.getElementById("profAccountCard");
+const profEditAccountBtn = document.getElementById("profEditAccountBtn");
+const profChangePassBtn = document.getElementById("profChangePassBtn");
+const profOpenSettingsBtn = document.getElementById("profOpenSettingsBtn");
+const profAdminBtn = document.getElementById("profAdminBtn");
+const profTabsEl = document.getElementById("profTabs");
+const profTabMembers = document.getElementById("profTabMembers");
+const profTabMsgs = document.getElementById("profTabMsgs");
+const profCountMembers = document.getElementById("profCountMembers");
+const profCountMedia = document.getElementById("profCountMedia");
+const profCountVoice = document.getElementById("profCountVoice");
+const profCountLinks = document.getElementById("profCountLinks");
+const profCountMsgs = document.getElementById("profCountMsgs");
+const profMediaBody = document.getElementById("profMediaBody");
+
+let profileTarget = "";
+let profileReturnTarget = "";
+let profileActiveTab = "media";
+let profileContentReqId = 0;
+let profileContentState = { target: "", loading: false, members: [], media: [], voice: [], links: [], messages: [], totalCount: 0, firstTs: 0 };
+let profilePhotoBusy = false;
+
+function isProfileRoomTarget(name) {
+  return String(name || "") === "__room__";
+}
+function isProfileOwnTarget(name) {
+  if (isProfileRoomTarget(name)) return false;
+  const me = (myName || savedNick || "").trim();
+  const target = String(name || "").trim();
+  if (!target) return true;
+  return !!me && me.toLowerCase() === target.toLowerCase();
+}
+function isSafeProfileUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("/")) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === "https:" || u.protocol === "http:") return u.href;
+  } catch (e) {}
+  return "";
+}
+function copyProfileText(text, label) {
+  const str = String(text || "");
+  if (!str) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(() => toast(label || "Copied")).catch(() => toast("Couldn't copy"));
+  } else {
+    toast(label || str);
+  }
+}
+function defaultProfileColorFor(name) {
+  const palette = ["blue", "violet", "coral", "emerald", "amber", "rose", "cyan"];
+  const s = String(name || "g");
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return palette[Math.abs(h) % palette.length];
+}
+function setProfileBioEditorOpen(open) {
+  if (!profBioEditor || !profBioInput) return;
+  profBioEditor.classList.toggle("hide", !open);
+  if (open) {
+    const meta = getProfileMeta(profileTarget);
+    profBioInput.value = meta.bio || "";
+    if (profBioCount) profBioCount.textContent = profBioInput.value.length + " / 140";
+    profBioInput.focus();
+  }
+}
+function buildProfActionTile(label, svgMarkup, onClick, extraCls) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "profActionTile" + (extraCls ? " " + extraCls : "");
+  const ico = document.createElement("span");
+  ico.innerHTML = svgMarkup;
+  ico.setAttribute("aria-hidden", "true");
+  const txt = document.createElement("span");
+  txt.textContent = label;
+  btn.appendChild(ico);
+  btn.appendChild(txt);
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+function syncProfileActions(name, own, roomMode) {
+  if (!profActionsEl) return;
+  profActionsEl.textContent = "";
+  const tiles = [];
+  if (roomMode) {
+    tiles.push(buildProfActionTile(
+      "Search",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="M15.7 15.7L20.5 20.5"/></svg>',
+      () => {
+        closeProfilePage();
+        if (convo.mode !== "room") showRoom();
+        setTimeout(() => { if (typeof openMsgSearch === "function") openMsgSearch(); }, 40);
+      }
+    ));
+    tiles.push(buildProfActionTile(
+      soundOn ? "Mute" : "Unmute",
+      soundOn
+        ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.8 8.5-2.8 8.5h17.6S18 15 18 8.5z"/><path d="M13.8 20.5a2 2 0 0 1-3.6 0"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.5a6 6 0 0 0-9.3-5M6.3 6.3A6 6 0 0 0 6 8.5c0 6.5-2.8 8.5-2.8 8.5h13.5"/><path d="M13.8 20.5a2 2 0 0 1-3.6 0"/><path d="M3 3l18 18"/></svg>',
+      () => {
+        if (soundItem) soundItem.click();
+        syncProfilePage();
+      }
+    ));
+    tiles.push(buildProfActionTile(
+      "Share",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      () => copyProfileText(window.location.href, "Group link copied")
+    ));
+    if (isAdmin()) {
+      tiles.push(buildProfActionTile(
+        "Admin",
+        '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.5s7.5-3.3 7.5-9.5V5.2L12 2.5 4.5 5.2V12c0 6.2 7.5 9.5 7.5 9.5z"/><path d="M9.2 12l2 2 3.8-4"/></svg>',
+        () => { if (typeof openAdminPanel === "function") openAdminPanel(); }
+      ));
+    }
+  } else if (own) {
+    tiles.push(buildProfActionTile(
+      "Photo",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3"/></svg>',
+      () => { if (!myName) { if (nickItem) nickItem.click(); return; } if (profPhotoInput && !profilePhotoBusy) profPhotoInput.click(); }
+    ));
+    tiles.push(buildProfActionTile(
+      "Edit Bio",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>',
+      () => {
+        if (!myName) { toast("Set a username first to add a bio"); if (nickItem) nickItem.click(); return; }
+        setProfileBioEditorOpen(profBioEditor && profBioEditor.classList.contains("hide"));
+      }
+    ));
+    tiles.push(buildProfActionTile(
+      "Copy @",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9"/></svg>',
+      () => copyProfileText("@" + (name || "guest"), "Copied @" + (name || "guest"))
+    ));
+    tiles.push(buildProfActionTile(
+      "Settings",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+      () => openSettingsPage()
+    ));
+  } else {
+    if (canDm(name)) {
+      tiles.push(buildProfActionTile(
+        "Message",
+        '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 1 1 21 11.5z"/></svg>',
+        () => {
+          closeProfilePage();
+          openDm(name);
+        }
+      ));
+    }
+    tiles.push(buildProfActionTile(
+      "Mention",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9"/></svg>',
+      () => {
+        closeProfilePage();
+        if (convo.mode !== "room" && !(convo.mode === "dm" && convo.peer === name)) {
+          showRoom();
+        }
+        setTimeout(() => {
+          insertMentionIntoInput(name);
+          if (msgInput) msgInput.focus();
+        }, 60);
+      }
+    ));
+    tiles.push(buildProfActionTile(
+      "Copy @",
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      () => copyProfileText("@" + name, "Copied @" + name)
+    ));
+    if (isAdmin() && name !== "admin") {
+      const isVer = verifiedSet.has(name);
+      tiles.push(buildProfActionTile(
+        isVer ? "Unverify" : "Verify",
+        '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
+        async () => {
+          if (!socket || socket.readyState !== 1) return;
+          try {
+            const fn = isVer ? socket.rpc.unverifyUser : socket.rpc.verifyUser;
+            const r = await fn.call(socket, name);
+            if (r === "ok") {
+              if (isVer) verifiedSet.delete(name); else verifiedSet.add(name);
+              refreshVerifiedUI();
+              syncProfilePage();
+              toast(isVer ? "Removed verification" : "Verified " + name);
+            }
+          } catch (e) {}
+        }
+      ));
+    } else if ((isAdmin() || (verifiedSet.has(myName) && canModerateTarget(name))) && name !== "admin") {
+      const isBan = bannedNames.has(name);
+      tiles.push(buildProfActionTile(
+        isBan ? "Unban" : "Ban",
+        '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+        async () => {
+          if (!socket || socket.readyState !== 1) return;
+          try {
+            const fn = isBan ? socket.rpc.unbanUser : socket.rpc.banUser;
+            const r = await fn.call(socket, name);
+            if (r === "ok") {
+              if (isBan) bannedNames.delete(name); else bannedNames.add(name);
+              syncProfilePage();
+              toast(isBan ? "Unbanned " + name : "Banned " + name);
+            }
+          } catch (e) {}
+        },
+        isBan ? "" : "danger"
+      ));
+    }
+  }
+  profActionsEl.dataset.cols = String(Math.min(4, Math.max(2, tiles.length)));
+  for (const t of tiles) profActionsEl.appendChild(t);
+}
+function syncProfilePage() {
+  if (!profilePage || profilePage.classList.contains("hide")) return;
+  const roomMode = isProfileRoomTarget(profileTarget);
+  const own = isProfileOwnTarget(profileTarget);
+  const name = roomMode ? (roomTitleText || "Chat Room") : (own ? (myName || savedNick || "") : profileTarget);
+  const displayName = name || "Guest";
+  const meta = roomMode ? { bio: "", color: "blue" } : getProfileMeta(name);
+  const effectiveColor = meta.color || defaultProfileColorFor(displayName);
+
+  profilePage.classList.toggle("otherUser", !own);
+  if (profHero) profHero.dataset.color = effectiveColor;
+  if (profHeadTitle) profHeadTitle.textContent = displayName;
+  if (profNameEl) profNameEl.textContent = displayName;
+  if (profTabMembers) profTabMembers.classList.toggle("hide", !roomMode);
+  if (profTabMsgs) profTabMsgs.classList.toggle("hide", roomMode);
+  if (profTabsEl) profTabsEl.classList.toggle("isRoom", roomMode);
+  if (profEditBtn) profEditBtn.classList.toggle("hide", !(own || (roomMode && isAdmin())));
+  if (profPhotoBtn) profPhotoBtn.classList.toggle("hide", !(own || (roomMode && isAdmin())));
+  if (profBioEditToggle) profBioEditToggle.classList.toggle("hide", !own);
+  if (profColorCard) profColorCard.classList.toggle("hide", !own || !myName);
+  if (profAccountCard) profAccountCard.classList.toggle("hide", !own);
+  if (profChangePassBtn) profChangePassBtn.classList.toggle("hide", !own || !myName);
+  if (profAdminBtn) profAdminBtn.classList.toggle("hide", !own || !isAdmin());
+
+  const handleLbl = profHandleRow && profHandleRow.querySelector(".profRowLbl");
+  const bioLbl = profBioRow && profBioRow.querySelector(".profRowLbl");
+  if (roomMode) {
+    if (profHandleVal) profHandleVal.textContent = window.location.host + window.location.pathname;
+    if (handleLbl) handleLbl.textContent = "Group invite link";
+  } else {
+    if (profHandleVal) profHandleVal.textContent = "@" + displayName.replace(/\s+/g, "_");
+    if (handleLbl) handleLbl.textContent = "Username";
+  }
+
+  // Avatar
+  if (profAvatar) {
+    const url = roomMode ? (currentIconUrl || "") : (name ? pfpFor(name) : "");
+    const key = (roomMode ? "__room__|" : "") + displayName + "|" + (url || "");
+    if (profAvatar.dataset.k !== key) {
+      profAvatar.dataset.k = key;
+      profAvatar.textContent = "";
+      profAvatar.style.background = "";
+      if (url) {
+        const img = document.createElement("img");
+        img.className = "avImg";
+        img.alt = displayName;
+        img.referrerPolicy = "no-referrer";
+        img.src = url;
+        img.addEventListener("error", () => {
+          img.remove();
+          profAvatar.textContent = senderInitial(displayName) || "C";
+          profAvatar.style.background = roomMode ? "" : (name ? avatarBg(name) : "");
+        }, { once: true });
+        profAvatar.appendChild(img);
+      } else {
+        profAvatar.textContent = senderInitial(displayName) || (roomMode ? "C" : "?");
+        profAvatar.style.background = roomMode ? "" : (name ? avatarBg(name) : "");
+      }
+    }
+  }
+
+  // Badge
+  if (profBadgeEl) {
+    const btype = roomMode ? "" : (name === "admin" ? "admin" : (name && verifiedSet.has(name) ? "verified" : ""));
+    if (profBadgeEl.dataset.b !== btype) {
+      profBadgeEl.dataset.b = btype;
+      profBadgeEl.textContent = "";
+      if (btype === "admin") profBadgeEl.appendChild(adminBadgeEl());
+      else if (btype === "verified") profBadgeEl.appendChild(verifiedBadgeEl());
+    }
+  }
+
+  // Status & role
+  if (roomMode) {
+    const onCount = onlineNames ? onlineNames.size : 0;
+    if (profOnlineDot) profOnlineDot.classList.add("hide");
+    if (profStatusEl) profStatusEl.textContent = onCount + " online · Public group";
+    const pinnedTxt = (pinnedMsg && (pinnedMsg.text || pinnedMsg.caption)) ? String(pinnedMsg.text || pinnedMsg.caption).trim() : "";
+    if (profBioRow) profBioRow.classList.toggle("hide", !pinnedTxt);
+    if (bioLbl) bioLbl.textContent = "Pinned message";
+    if (profBioVal) {
+      profBioVal.textContent = pinnedTxt;
+      profBioVal.classList.remove("empty");
+    }
+    if (profRoleVal) profRoleVal.textContent = "Public group chat";
+  } else {
+    const isOnline = !!name && (own ? (!!socket && socket.readyState === 1 && !!myName) : onlineNames.has(name));
+    const isBanned = !!name && bannedNames.has(name);
+    if (profOnlineDot) profOnlineDot.classList.toggle("hide", own || !isOnline || isBanned);
+    if (profStatusEl) {
+      if (isBanned) profStatusEl.textContent = "Account banned";
+      else if (isOnline) profStatusEl.textContent = "online";
+      else if (own && !myName) profStatusEl.textContent = "Tap Edit to create your profile";
+      else profStatusEl.textContent = "last seen recently";
+    }
+    if (bioLbl) bioLbl.textContent = "Bio";
+    if (profBioVal) {
+      if (meta.bio) {
+        profBioVal.textContent = meta.bio;
+        profBioVal.classList.remove("empty");
+      } else {
+        profBioVal.textContent = own ? "Add a few words about yourself" : "No bio added yet";
+        profBioVal.classList.add("empty");
+      }
+    }
+    if (profBioRow) {
+      profBioRow.classList.toggle("hide", !own && !meta.bio);
+    }
+    if (profRoleVal) {
+      if (isBanned) profRoleVal.textContent = "Banned account";
+      else if (name === "admin") profRoleVal.textContent = "Administrator";
+      else if (name && verifiedSet.has(name)) profRoleVal.textContent = "Verified member";
+      else profRoleVal.textContent = name ? "Community member" : "Guest";
+    }
+  }
+
+  // Color swatches active indicator
+  if (profSwatches) {
+    for (const sw of profSwatches.querySelectorAll(".profSwatch")) {
+      sw.classList.toggle("active", (sw.dataset.color || "") === (meta.color || ""));
+    }
+  }
+
+  syncProfileActions(name, own, roomMode);
+  renderProfileStats();
+}
+
+function renderProfileStats() {
+  if (!profStatsSub) return;
+  const st = profileContentState;
+  if (st.loading) {
+    profStatsSub.textContent = "Loading activity…";
+    return;
+  }
+  const parts = [];
+  if (isProfileRoomTarget(profileTarget)) {
+    parts.push((st.members ? st.members.length : 0) + " active members");
+    parts.push(st.media.length + (st.media.length === 1 ? " photo" : " photos"));
+    if (st.links.length) parts.push(st.links.length + (st.links.length === 1 ? " link" : " links"));
+  } else {
+    parts.push(st.totalCount + (st.totalCount === 1 ? " message" : " messages"));
+    if (st.media.length) parts.push(st.media.length + (st.media.length === 1 ? " photo" : " photos"));
+    if (st.firstTs) {
+      const d = new Date(st.firstTs);
+      if (!isNaN(d.getTime())) {
+        parts.push("Active since " + d.toLocaleDateString(undefined, { month: "short", year: "numeric" }));
+      }
+    }
+  }
+  profStatsSub.textContent = parts.join(" · ");
+}
+
+function renderProfileContentTab() {
+  if (!profMediaBody) return;
+  const st = profileContentState;
+  if (profCountMembers) profCountMembers.textContent = String((st.members || []).length);
+  if (profCountMedia) profCountMedia.textContent = String(st.media.length);
+  if (profCountVoice) profCountVoice.textContent = String(st.voice.length);
+  if (profCountLinks) profCountLinks.textContent = String(st.links.length);
+  if (profCountMsgs) profCountMsgs.textContent = String(st.messages.length);
+
+  if (profTabsEl) {
+    for (const b of profTabsEl.querySelectorAll(".profTab")) {
+      const act = b.dataset.tab === profileActiveTab;
+      b.classList.toggle("active", act);
+      b.setAttribute("aria-selected", act ? "true" : "false");
+    }
+  }
+
+  profMediaBody.textContent = "";
+  if (st.loading) {
+    profMediaBody.appendChild(el("div", "profEmpty", "Loading shared content…"));
+    return;
+  }
+
+  if (profileActiveTab === "members") {
+    const members = st.members || [];
+    if (!members.length) {
+      profMediaBody.appendChild(el("div", "profEmpty", "No active members yet."));
+      return;
+    }
+    const list = el("div", "profList");
+    for (const m of members) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "profListItem";
+      const av = el("div", "profMemberAv");
+      const url = pfpFor(m.name);
+      if (url) {
+        const im = document.createElement("img");
+        im.className = "avImg";
+        im.alt = m.name;
+        im.referrerPolicy = "no-referrer";
+        im.src = url;
+        im.addEventListener("error", () => {
+          im.remove();
+          av.textContent = senderInitial(m.name) || "?";
+          av.style.background = avatarBg(m.name);
+        }, { once: true });
+        av.appendChild(im);
+      } else {
+        av.textContent = senderInitial(m.name) || "?";
+        av.style.background = avatarBg(m.name);
+      }
+      if (m.online) av.appendChild(el("span", "profMemberDot"));
+      const body = el("div", "profListBody");
+      const top = el("div", "profListTop");
+      const nw = el("span", "profMemberNameWrap");
+      nw.appendChild(el("span", "profListTitle", m.name));
+      if (m.name === "admin") nw.appendChild(adminBadgeEl());
+      else if (verifiedSet.has(m.name)) nw.appendChild(verifiedBadgeEl());
+      top.appendChild(nw);
+      top.appendChild(el("div", "profListDate", m.online ? "online" : "recent"));
+      body.appendChild(top);
+      const mBio = getProfileMeta(m.name).bio;
+      body.appendChild(el("div", "profListSub", mBio || (m.name === "admin" ? "Administrator" : (verifiedSet.has(m.name) ? "Verified member" : "Member"))));
+      btn.appendChild(av);
+      btn.appendChild(body);
+      btn.addEventListener("click", () => {
+        openProfilePage(m.name, { returnTo: "__room__" });
+      });
+      list.appendChild(btn);
+    }
+    profMediaBody.appendChild(list);
+    return;
+  }
+
+  if (profileActiveTab === "media") {
+    if (!st.media.length) {
+      profMediaBody.appendChild(el("div", "profEmpty", "No photos shared yet."));
+      return;
+    }
+    const grid = el("div", "profPhotoGrid");
+    for (const item of st.media) {
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "profPhotoCell";
+      cell.setAttribute("aria-label", item.caption || "Shared photo");
+      const im = document.createElement("img");
+      im.src = item.url;
+      im.alt = item.caption || "Shared photo";
+      im.loading = "lazy";
+      im.referrerPolicy = "no-referrer";
+      cell.appendChild(im);
+      cell.addEventListener("click", () => openLightbox(item.url));
+      grid.appendChild(cell);
+    }
+    profMediaBody.appendChild(grid);
+    return;
+  }
+
+  if (profileActiveTab === "voice") {
+    if (!st.voice.length) {
+      profMediaBody.appendChild(el("div", "profEmpty", "No voice messages yet."));
+      return;
+    }
+    const list = el("div", "profList");
+    for (const item of st.voice) {
+      const row = el("div", "profListItem");
+      const ico = el("span", "profListIco");
+      ico.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+      const body = el("div", "profListBody");
+      const top = el("div", "profListTop");
+      const durTxt = (item.from && isProfileRoomTarget(profileTarget) ? item.from + " · " : "") + (item.dur ? fmtDur(item.dur) : "Voice message");
+      top.appendChild(el("div", "profListTitle", durTxt));
+      top.appendChild(el("div", "profListDate", fmtSearchDate(item.ts)));
+      body.appendChild(top);
+      const au = document.createElement("audio");
+      au.className = "profVoiceAudio";
+      au.controls = true;
+      au.preload = "none";
+      au.src = item.url;
+      body.appendChild(au);
+      row.appendChild(ico);
+      row.appendChild(body);
+      list.appendChild(row);
+    }
+    profMediaBody.appendChild(list);
+    return;
+  }
+
+  if (profileActiveTab === "links") {
+    if (!st.links.length) {
+      profMediaBody.appendChild(el("div", "profEmpty", "No shared links yet."));
+      return;
+    }
+    const list = el("div", "profList");
+    for (const item of st.links) {
+      const a = document.createElement("a");
+      a.className = "profListItem";
+      a.href = item.href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const ico = el("span", "profListIco");
+      ico.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+      const body = el("div", "profListBody");
+      const top = el("div", "profListTop");
+      top.appendChild(el("div", "profListTitle", item.host));
+      top.appendChild(el("div", "profListDate", fmtSearchDate(item.ts)));
+      body.appendChild(top);
+      body.appendChild(el("div", "profListSub", item.snippet || item.href));
+      a.appendChild(ico);
+      a.appendChild(body);
+      list.appendChild(a);
+    }
+    profMediaBody.appendChild(list);
+    return;
+  }
+
+  // Messages tab
+  if (!st.messages.length) {
+    profMediaBody.appendChild(el("div", "profEmpty", "No messages found yet."));
+    return;
+  }
+  const list = el("div", "profList");
+  for (const item of st.messages) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "profListItem";
+    const ico = el("span", "profListIco");
+    ico.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 1 1 21 11.5z"/></svg>';
+    const body = el("div", "profListBody");
+    const top = el("div", "profListTop");
+    top.appendChild(el("div", "profListTitle", item.source === "dm" ? "Private chat" : (roomTitleText || "Chat Room")));
+    top.appendChild(el("div", "profListDate", fmtSearchDate(item.ts)));
+    body.appendChild(top);
+    body.appendChild(el("div", "profListSub", item.text));
+    btn.appendChild(ico);
+    btn.appendChild(body);
+    btn.addEventListener("click", async () => {
+      closeProfilePage();
+      if (item.source === "room") {
+        if (convo.mode !== "room" || peopleOpen) await showRoom();
+        if (typeof jumpRoomToWindow === "function") {
+          await jumpRoomToWindow({ ts: item.ts, id: item.id, from: item.from });
+          const targetWrap = roomMessagesEl && roomMessagesEl.querySelector('.msg[data-ts="' + String(item.ts) + '"]');
+          if (targetWrap) {
+            targetWrap.scrollIntoView({ behavior: "instant", block: "center" });
+            targetWrap.classList.add("msgSearchActive");
+            setTimeout(() => targetWrap.classList.remove("msgSearchActive"), 1500);
+          }
+        }
+      }
+    });
+    list.appendChild(btn);
+  }
+  profMediaBody.appendChild(list);
+}
+
+async function loadProfileContent(name) {
+  const reqId = ++profileContentReqId;
+  const target = String(name || "").trim();
+  const roomMode = isProfileRoomTarget(target);
+  profileContentState = { target, loading: true, members: [], media: [], voice: [], links: [], messages: [], totalCount: 0, firstTs: 0 };
+  renderProfileStats();
+  renderProfileContentTab();
+  if (!target) {
+    profileContentState.loading = false;
+    renderProfileStats();
+    renderProfileContentTab();
+    return;
+  }
+  try {
+    await sbReadyP;
+    const q = roomMode
+      ? (SB_URL + "/rest/v1/messages?select=id,ts,sender,type,text,url,dur&" + SB_ROOM_ONLY + "&order=ts.desc&limit=300")
+      : (SB_URL + "/rest/v1/messages?select=id,ts,sender,type,text,url,dur&" + SB_ROOM_ONLY +
+         "&sender=eq." + encodeURIComponent(target) + "&order=ts.desc&limit=250");
+    const rows = await sbFetchRows(q);
+    if (reqId !== profileContentReqId) return;
+    const media = [];
+    const voice = [];
+    const links = [];
+    const messages = [];
+    const seenLinks = new Set();
+    const memberMap = new Map();
+    if (roomMode) {
+      for (const n of onlineNames) {
+        if (n && n.toLowerCase() !== "deleted account") memberMap.set(n.toLowerCase(), { name: n, online: true });
+      }
+      for (const n of verifiedSet) {
+        if (n && n.toLowerCase() !== "deleted account" && !memberMap.has(n.toLowerCase())) {
+          memberMap.set(n.toLowerCase(), { name: n, online: onlineNames.has(n) });
+        }
+      }
+    }
+    let firstTs = 0;
+    const urlRx = /https?:\/\/[^\s<>()]+/gi;
+    for (const r of (rows || [])) {
+      const ts = Number(r.ts) || 0;
+      if (ts && (!firstTs || ts < firstTs)) firstTs = ts;
+      const sender = String(r.sender || "").trim();
+      if (roomMode && sender && sender.toLowerCase() !== "deleted account" && !bannedNames.has(sender)) {
+        const low = sender.toLowerCase();
+        if (!memberMap.has(low)) memberMap.set(low, { name: sender, online: onlineNames.has(sender) });
+      }
+      const type = String(r.type || "");
+      const safeUrl = isSafeProfileUrl(r.url);
+      if (type === "img" && safeUrl) {
+        media.push({ id: r.id, ts, url: safeUrl, caption: String(r.text || ""), from: sender });
+      } else if (type === "voice" && safeUrl) {
+        voice.push({ id: r.id, ts, url: safeUrl, dur: Number(r.dur) || 0, from: sender });
+      }
+      const txt = String(r.text || "").trim();
+      if (txt && (type === "chat" || type === "img")) {
+        if (!roomMode && messages.length < 60) {
+          messages.push({ id: r.id, ts, from: target, text: txt, source: "room" });
+        }
+        const matches = txt.match(urlRx);
+        if (matches) {
+          for (const rawLink of matches) {
+            const cleaned = rawLink.replace(/[.,!?;:)\]]+$/, "");
+            const href = isSafeProfileUrl(cleaned);
+            if (!href || seenLinks.has(href)) continue;
+            seenLinks.add(href);
+            let host = href;
+            try { host = new URL(href).hostname.replace(/^www\./i, ""); } catch (e) {}
+            links.push({ ts, href, host, snippet: txt });
+          }
+        }
+      }
+    }
+    const members = [...memberMap.values()].sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      if (a.name === "admin") return -1;
+      if (b.name === "admin") return 1;
+      const av = verifiedSet.has(a.name) ? 1 : 0;
+      const bv = verifiedSet.has(b.name) ? 1 : 0;
+      if (av !== bv) return bv - av;
+      return a.name.localeCompare(b.name);
+    });
+    profileContentState = {
+      target,
+      loading: false,
+      members,
+      media,
+      voice,
+      links,
+      messages,
+      totalCount: (rows || []).length,
+      firstTs
+    };
+    renderProfileStats();
+    renderProfileContentTab();
+  } catch (e) {
+    if (reqId !== profileContentReqId) return;
+    profileContentState.loading = false;
+    renderProfileStats();
+    renderProfileContentTab();
+  }
+}
+
+function openProfilePage(targetName, opts) {
+  if (!profilePage) return;
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const resolved = String(targetName || "").trim() || (myName || savedNick || "");
+  profileTarget = resolved;
+  profileReturnTarget = String(o.returnTo || "");
+  const roomMode = isProfileRoomTarget(resolved);
+  if (o.tab) profileActiveTab = o.tab;
+  else if (roomMode) profileActiveTab = "members";
+  else if (profileActiveTab === "members") profileActiveTab = "media";
+
+  if (settingsPage && !settingsPage.classList.contains("hide")) {
+    settingsPage.classList.add("hide");
+    appHost.classList.remove("settingsOpen");
+  }
+  if (typeof closeMsgSearch === "function") closeMsgSearch();
+  menuPop.classList.add("hide");
+  translatePop.classList.add("hide");
+  textSizePop.classList.add("hide");
+  setProfileBioEditorOpen(false);
+  profilePage.classList.remove("hide");
+  profilePage.classList.remove("scrolled");
+  appHost.classList.add("profileOpen");
+  if (profScroll) profScroll.scrollTop = 0;
+  syncProfilePage();
+  syncBottomMenu();
+  loadProfileContent(resolved);
+}
+
+function closeProfilePage(silent) {
+  if (!profilePage || profilePage.classList.contains("hide")) return;
+  if (!silent && profileReturnTarget) {
+    const backTo = profileReturnTarget;
+    profileReturnTarget = "";
+    openProfilePage(backTo);
+    return;
+  }
+  profileReturnTarget = "";
+  setProfileBioEditorOpen(false);
+  profilePage.classList.add("hide");
+  profilePage.classList.remove("scrolled");
+  appHost.classList.remove("profileOpen");
+  if (!silent) syncBottomMenu();
+}
+
+if (profBackBtn) profBackBtn.addEventListener("click", () => closeProfilePage());
+if (profEditBtn) {
+  profEditBtn.addEventListener("click", () => {
+    if (isProfileRoomTarget(profileTarget)) {
+      if (isAdmin() && titleEditBtn) titleEditBtn.click();
+      return;
+    }
+    if (nickItem) nickItem.click();
+  });
+}
+if (profShareBtn) {
+  profShareBtn.addEventListener("click", () => {
+    if (isProfileRoomTarget(profileTarget)) {
+      copyProfileText(window.location.href, "Group link copied");
+      return;
+    }
+    const own = isProfileOwnTarget(profileTarget);
+    const name = own ? (myName || savedNick || "guest") : profileTarget;
+    copyProfileText("@" + name.replace(/\s+/g, "_"), "Copied @" + name.replace(/\s+/g, "_"));
+  });
+}
+if (profHandleRow) {
+  profHandleRow.addEventListener("click", () => {
+    if (isProfileRoomTarget(profileTarget)) {
+      copyProfileText(window.location.href, "Group link copied");
+      return;
+    }
+    const own = isProfileOwnTarget(profileTarget);
+    const name = own ? (myName || savedNick || "guest") : profileTarget;
+    copyProfileText("@" + name.replace(/\s+/g, "_"), "Copied @" + name.replace(/\s+/g, "_"));
+  });
+}
+if (profScroll) {
+  profScroll.addEventListener("scroll", () => {
+    if (!profilePage) return;
+    profilePage.classList.toggle("scrolled", profScroll.scrollTop > 130);
+  }, { passive: true });
+}
+if (profAvatar) {
+  const onProfAvTap = () => {
+    const img = profAvatar.querySelector("img.avImg");
+    if (img && img.src) {
+      openLightbox(img.src);
+    } else if (isProfileRoomTarget(profileTarget) && isAdmin() && iconBtn) {
+      iconBtn.click();
+    } else if (isProfileOwnTarget(profileTarget) && myName && profPhotoInput && !profilePhotoBusy) {
+      profPhotoInput.click();
+    }
+  };
+  profAvatar.addEventListener("click", onProfAvTap);
+  profAvatar.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onProfAvTap(); }
+  });
+}
+if (profPhotoBtn && profPhotoInput) {
+  profPhotoBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (isProfileRoomTarget(profileTarget)) {
+      if (isAdmin() && iconBtn) iconBtn.click();
+      return;
+    }
+    if (!myName) { if (nickItem) nickItem.click(); return; }
+    if (!profilePhotoBusy) profPhotoInput.click();
+  });
+  profPhotoInput.addEventListener("change", async () => {
+    const file = profPhotoInput.files && profPhotoInput.files[0];
+    profPhotoInput.value = "";
+    if (!file || !myName) return;
+    if (!/^image\//.test(file.type || "")) { toast("Please choose an image file"); return; }
+    if (!socket || socket.readyState !== 1) { toast("Not connected"); return; }
+    profilePhotoBusy = true;
+    profPhotoBtn.classList.add("busy");
+    toast("Uploading profile photo…");
+    try {
+      const blob = await resizeImage(file, 256, 0.85);
+      const up = await root.uploadPlugin(blob);
+      const url = String((up && up.url) || "");
+      if (!up || up.error || !url) { toast("Upload failed"); return; }
+      const payload = { name: myName, uid: myUid, pfp: url };
+      if (needsPass(myName) && savedAdminPass) payload.password = savedAdminPass;
+      const r = await socket.rpc.setName(JSON.stringify(payload));
+      if (r === "ok") {
+        setPfpLocal(myName, url);
+        syncProfilePage();
+        syncSettingsPage();
+        syncBottomMenu();
+        toast("Profile photo updated");
+      } else {
+        toast("Couldn't save photo");
+      }
+    } catch (e) {
+      toast("Upload failed");
+    } finally {
+      profilePhotoBusy = false;
+      profPhotoBtn.classList.remove("busy");
+    }
+  });
+}
+if (profBioEditToggle) {
+  profBioEditToggle.addEventListener("click", () => {
+    if (!myName) { toast("Set a username first"); if (nickItem) nickItem.click(); return; }
+    setProfileBioEditorOpen(profBioEditor && profBioEditor.classList.contains("hide"));
+  });
+}
+if (profBioInput) {
+  profBioInput.addEventListener("input", () => {
+    if (profBioCount) profBioCount.textContent = profBioInput.value.length + " / 140";
+  });
+}
+if (profBioCancelBtn) {
+  profBioCancelBtn.addEventListener("click", () => setProfileBioEditorOpen(false));
+}
+if (profBioSaveBtn) {
+  profBioSaveBtn.addEventListener("click", async () => {
+    if (!myName || !socket || socket.readyState !== 1 || !socket.rpc.setProfile) {
+      toast("Connect with a username to save your bio");
+      return;
+    }
+    const nextBio = String((profBioInput && profBioInput.value) || "").trim().slice(0, 140);
+    profBioSaveBtn.disabled = true;
+    try {
+      const r = await socket.rpc.setProfile(JSON.stringify({ bio: nextBio }));
+      if (r === "ok") {
+        const cur = getProfileMeta(myName);
+        setProfileLocal(myName, nextBio, cur.color);
+        setProfileBioEditorOpen(false);
+        toast(nextBio ? "Bio saved" : "Bio cleared");
+      } else {
+        toast("Couldn't save bio");
+      }
+    } catch (e) {
+      toast("Couldn't save bio");
+    } finally {
+      profBioSaveBtn.disabled = false;
+    }
+  });
+}
+if (profSwatches) {
+  profSwatches.addEventListener("click", async (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest(".profSwatch") : null;
+    if (!btn || !myName || !socket || socket.readyState !== 1 || !socket.rpc.setProfile) return;
+    const nextColor = String(btn.dataset.color || "");
+    const cur = getProfileMeta(myName);
+    setProfileLocal(myName, cur.bio, nextColor);
+    try {
+      const r = await socket.rpc.setProfile(JSON.stringify({ color: nextColor }));
+      if (r === "ok") toast("Profile color updated");
+    } catch (e) {}
+  });
+}
+if (profEditAccountBtn) profEditAccountBtn.addEventListener("click", () => { if (nickItem) nickItem.click(); });
+if (profChangePassBtn && changePassBtn) profChangePassBtn.addEventListener("click", () => changePassBtn.click());
+if (profOpenSettingsBtn) profOpenSettingsBtn.addEventListener("click", () => openSettingsPage());
+if (profAdminBtn && adminItem) profAdminBtn.addEventListener("click", () => adminItem.click());
+if (profTabsEl) {
+  profTabsEl.addEventListener("click", (e) => {
+    const b = e.target && e.target.closest ? e.target.closest(".profTab") : null;
+    if (!b || !b.dataset.tab) return;
+    profileActiveTab = b.dataset.tab;
+    renderProfileContentTab();
+  });
+}
 
 /* ---------- floating 4-icon bottom menu ---------- */
 const bottomMenu = document.getElementById("bottomMenu");
@@ -11069,9 +12121,12 @@ var bottomMenuReady = false;
 function syncBottomMenu() {
   if (!bottomMenuReady || !bottomMenu) return;
   const settingsOn = !!(settingsPage && !settingsPage.classList.contains("hide"));
-  const visible = settingsOn || isDesk() || peopleOpen;
+  const profileOn = !!(profilePage && !profilePage.classList.contains("hide"));
+  const profileOwn = profileOn && isProfileOwnTarget(profileTarget);
+  const visible = profileOwn || (!profileOn && (settingsOn || isDesk() || peopleOpen));
   bottomMenu.classList.toggle("hide", !visible);
   appHost.classList.toggle("settingsOpen", settingsOn);
+  appHost.classList.toggle("profileOpen", profileOwn);
 
   // Unread badge on Chats icon
   if (bmChatsBadge) {
@@ -11109,8 +12164,8 @@ function syncBottomMenu() {
   syncMenuProfileItem();
 
   // Active tab state (mutually exclusive)
-  const profileActive = !!(nickModal && !nickModal.classList.contains("hide"));
-  const searchActive = !settingsOn && !!(peopleSearchInput && (document.activeElement === peopleSearchInput || peopleSearchInput.value.trim()));
+  const profileActive = profileOwn || !!(nickModal && !nickModal.classList.contains("hide"));
+  const searchActive = !settingsOn && !profileOn && !!(peopleSearchInput && (document.activeElement === peopleSearchInput || peopleSearchInput.value.trim()));
   const activeTab = profileActive ? "profile" : (settingsOn ? "settings" : (searchActive ? "search" : "chats"));
   if (bmChatsBtn) bmChatsBtn.classList.toggle("active", activeTab === "chats");
   if (bmSettingsBtn) bmSettingsBtn.classList.toggle("active", activeTab === "settings");
@@ -11120,6 +12175,7 @@ function syncBottomMenu() {
 
 if (bmChatsBtn) {
   bmChatsBtn.addEventListener("click", () => {
+    if (profilePage && !profilePage.classList.contains("hide")) closeProfilePage(true);
     if (settingsPage && !settingsPage.classList.contains("hide")) closeSettingsPage();
     if (peopleSearchInput) {
       const hadVal = !!peopleSearchInput.value;
@@ -11144,6 +12200,7 @@ if (bmSettingsBtn) {
 
 if (bmSearchBtn) {
   bmSearchBtn.addEventListener("click", () => {
+    if (profilePage && !profilePage.classList.contains("hide")) closeProfilePage(true);
     if (settingsPage && !settingsPage.classList.contains("hide")) closeSettingsPage();
     if (!isDesk() && !peopleOpen) openPeople();
     const ps = document.getElementById("peopleScroll");
@@ -11160,8 +12217,7 @@ if (bmSearchBtn) {
 
 if (bmProfileBtn) {
   bmProfileBtn.addEventListener("click", () => {
-    if (nickItem) nickItem.click();
-    syncBottomMenu();
+    openProfilePage();
   });
 }
 
@@ -11212,8 +12268,7 @@ function syncMenuProfileItem() {
 if (menuProfileItem) {
   menuProfileItem.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (nickItem) nickItem.click();
-    syncBottomMenu();
+    openProfilePage();
   });
   menuProfileItem.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -11236,6 +12291,18 @@ function onChatAreaClick(e) {
   if (m && m.dataset.mention) {
     e.stopImmediatePropagation();
     insertMentionIntoInput(m.dataset.mention);
+    return;
+  }
+  if (!selectionMode) {
+    const senderEl = e.target && e.target.closest ? e.target.closest(".msg .senderName") : null;
+    if (senderEl) {
+      const wrap = senderEl.closest(".msg");
+      const from = String((wrap && wrap.dataset && wrap.dataset.from) || "").trim();
+      if (from && from.toLowerCase() !== "deleted account") {
+        e.stopImmediatePropagation();
+        openProfilePage(from);
+      }
+    }
   }
 }
 messagesEl.addEventListener("click", onChatAreaClick);
@@ -12074,7 +13141,8 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F")) {
     const anyModal = !!document.querySelector(".modal:not(.hide)");
     const inSettings = !!(settingsPage && !settingsPage.classList.contains("hide"));
-    if (!anyModal && !inSettings && (convo.mode === "room" || convo.mode === "dm")) {
+    const inProfile = !!(profilePage && !profilePage.classList.contains("hide"));
+    if (!anyModal && !inSettings && !inProfile && (convo.mode === "room" || convo.mode === "dm")) {
       e.preventDefault();
       openMsgSearch();
     }

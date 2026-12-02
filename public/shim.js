@@ -413,6 +413,7 @@ SupaSocket.prototype._emit = function (obj) {
     else if (obj && obj.t === "ban" && obj.name) { this._suppressLeave(obj.name); metaInvalidate("bans"); }
     else if (obj && obj.t === "unban") metaInvalidate("bans");
     else if (obj && obj.t === "pfp") metaInvalidate("pfps");
+    else if (obj && obj.t === "profile") metaInvalidate("profiles");
     else if (obj && obj.t === "title") metaInvalidate("title");
     else if (obj && obj.t === "icon") metaInvalidate("icon");
     else if (obj && (obj.t === "verified" || obj.t === "unverified")) metaInvalidate("verified");
@@ -1003,6 +1004,31 @@ SupaSocket.prototype.rpc.getOnline = function () {
 SupaSocket.prototype.rpc.getPfps = function () {
   return metaGet("pfps", {}).then(function (p) { return JSON.stringify(p && typeof p === "object" ? p : {}); });
 };
+SupaSocket.prototype.rpc.getProfiles = function () {
+  return metaGet("profiles", {}).then(function (p) { return JSON.stringify(p && typeof p === "object" ? p : {}); });
+};
+SupaSocket.prototype.rpc.setProfile = function (data) {
+  var self = this;
+  var name = String(self._myName || "").trim().slice(0, 20);
+  if (!name || name.toLowerCase() === DELETED_NAME.toLowerCase()) return Promise.resolve("not_logged_in");
+  var obj = data;
+  if (typeof obj === "string") { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
+  obj = obj || {};
+  var allowedColors = { "": 1, blue: 1, violet: 1, coral: 1, emerald: 1, amber: 1, rose: 1, cyan: 1 };
+  return metaGet("profiles", {}).then(function (all) {
+    all = (all && typeof all === "object") ? all : {};
+    var cur = (all[name] && typeof all[name] === "object") ? all[name] : {};
+    var nextBio = obj.bio !== undefined ? String(obj.bio || "").replace(/\r\n?/g, "\n").trim().slice(0, 140) : String(cur.bio || "");
+    var rawColor = obj.color !== undefined ? String(obj.color || "").trim().toLowerCase() : String(cur.color || "");
+    var nextColor = allowedColors[rawColor] ? rawColor : "";
+    if (!nextBio && !nextColor) delete all[name];
+    else all[name] = { bio: nextBio, color: nextColor };
+    return metaSet("profiles", all).then(function () {
+      self._broad({ t: "profile", name: name, bio: nextBio, color: nextColor });
+      return "ok";
+    });
+  }).catch(function () { return "db_error"; });
+};
 SupaSocket.prototype.rpc.getVerified = function () {
   return metaGet("verified", []).then(function (v) { return JSON.stringify(Array.isArray(v) ? v : []); });
 };
@@ -1053,6 +1079,13 @@ SupaSocket.prototype.rpc.setName = function (data) {
       }
     } else if (old && old !== finalName) {
       self._suppressLeave(old);
+      metaGet("profiles", {}).then(function (all) {
+        if (all && typeof all === "object" && all[old]) {
+          all[finalName] = all[old];
+          delete all[old];
+          metaSet("profiles", all);
+        }
+      }).catch(function () {});
       self._broad({ t: "rename", from: old, to: finalName, uid: self._myUid || "", ts: Date.now() });
       self._broad({ t: "system", text: old + " is now " + finalName, ts: Date.now() });
     }
@@ -1266,6 +1299,7 @@ SupaSocket.prototype.rpc.deleteMyAccount = function (data) {
       rest("messages?sender=eq." + enc + "&type=not.like.dm.*", "PATCH", { sender: DELETED_NAME }).catch(function () {}),
       rest("messages?sender=eq." + enc + "&type=like.dm.*", "PATCH", { sender: DELETED_NAME }).catch(function () {}),
       metaGet("pfps", {}).then(function (p) { p = (p && typeof p === "object") ? p : {}; delete p[name]; return metaSet("pfps", p); }).catch(function () {}),
+      metaGet("profiles", {}).then(function (p) { p = (p && typeof p === "object") ? p : {}; delete p[name]; return metaSet("profiles", p); }).catch(function () {}),
       metaGet("verified", []).then(function (v) { v = Array.isArray(v) ? v : []; return metaSet("verified", v.filter(function (x) { return String(x).toLowerCase() !== name.toLowerCase(); })); }).catch(function () {}),
       rest("accounts?username=eq." + acctKey(name), "DELETE").then(function () {}).catch(function () {})
     ];
