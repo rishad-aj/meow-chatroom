@@ -249,6 +249,9 @@ let onlineTimer = null;
 let currentIconUrl = "";
 function applyIcon(url) {
   currentIconUrl = url || "";
+  if (currentIconUrl && typeof nsfwModerateGroupIcon === "function") {
+    nsfwModerateGroupIcon(currentIconUrl);
+  }
   if (typeof syncProfilePage === "function") syncProfilePage();
   if (convo.mode !== "room") return;
   avatar.style.background = "";
@@ -393,6 +396,9 @@ function setPfpLocal(name, url) {
   if (keys.length > PFP_CACHE_MAX) for (const k of keys.slice(0, keys.length - PFP_CACHE_MAX)) delete pfpMap[k];
   savePfpMap();
   refreshAvatars();
+  if (url && typeof nsfwModeratePfp === "function") {
+    nsfwModeratePfp(name, String(url), null);
+  }
 }
 /* Paint one avatar chip: the picture when the nickname has one, else the chip
    the app has always drawn (initial over the name colour). A picture that fails
@@ -507,6 +513,9 @@ pfpInput.addEventListener("change", async () => {
     const url = String((up && up.url) || "");
     if (!up || up.error || !url) { toast("Upload failed: " + ((up && up.error) || "unknown error")); return; }
     pfpDraft = url;
+    if (typeof nsfwModeratePfpDraft === "function") {
+      nsfwModeratePfpDraft(url, blob, myName || nickInput.value.trim() || "");
+    }
   } catch (e) {
     toast("Upload failed");
   } finally {
@@ -2123,6 +2132,9 @@ function handleDm(m) {
       if (mine) removeUploadPlaceholderForHost(dmMessagesEl, m);
       const wrap = addMessageDom(m);
       translateRealtimeMessage(m, wrap);
+      if (!mine && m.t === "img" && m.url && typeof nsfwModerateMessage === "function") {
+        nsfwModerateMessage({ mode: "dm", peer, id: m.id, ts: m.ts, from: m.from || peer, url: m.url, blob: null });
+      }
       if (!mine) stopTyping(peer);
       if (!mine && tabVisible) playNotify();
       showMessageNotification(m);
@@ -6674,6 +6686,9 @@ function handleMessage(m) {
     }
     const wrap = atRoom ? addMessageDom(m) : withMsgHost(roomMessagesEl, () => addMessageDom(m));
     if (m.t !== "system" && wrap) translateRealtimeMessage(m, wrap);
+    if (!mine && m.t === "img" && m.url && typeof nsfwModerateMessage === "function") {
+      nsfwModerateMessage({ mode: "room", peer: "", id: m.id, ts: m.ts, from: m.from, url: m.url, blob: null });
+    }
     if (m.t !== "system" && m.from && !mine && atRoom) playNotify();
     showMessageNotification(m);
     if (m.t === "chat" || m.t === "img" || m.t === "voice") stopTyping(m.from);
@@ -8349,12 +8364,16 @@ capSendBtn.addEventListener("click", async () => {
     const m = { t: "img", url: safeGifUrl, replyTo: replySnap };
     if (caption) m.caption = caption;
     m.ts = nextSendTs();
+    m.id = (targetMode === "dm" ? "d" : "") + m.ts + "-" + Math.random().toString(36).slice(2, 6);
     rememberSentTs(m.ts);
     if (targetMode === "dm") {
-      dmSendTo(targetPeer, { sub: "img", url: safeGifUrl, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
+      dmSendTo(targetPeer, { id: m.id, sub: "img", url: safeGifUrl, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
     } else {
       socket.send(JSON.stringify(m));
       sbInsert({ ts: m.ts, sender: myName, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) });
+    }
+    if (typeof nsfwModerateMessage === "function") {
+      nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: myName, url: safeGifUrl, blob: null });
     }
     updateSendBtn();
     return;
@@ -8378,10 +8397,11 @@ capSendBtn.addEventListener("click", async () => {
     const m = { t: "img", url, replyTo: replySnap };
     if (caption) m.caption = caption;
     m.ts = nextSendTs();
+    m.id = (targetMode === "dm" ? "d" : "") + m.ts + "-" + Math.random().toString(36).slice(2, 6);
     ph.ts = m.ts;
     rememberSentTs(m.ts);
     if (targetMode === "dm") {
-      if (!dmSendTo(targetPeer, { sub: "img", url, caption: caption || undefined, replyTo: replySnap, ts: m.ts })) {
+      if (!dmSendTo(targetPeer, { id: m.id, sub: "img", url, caption: caption || undefined, replyTo: replySnap, ts: m.ts })) {
         removeUploadPlaceholder(ph);
         toast("Couldn't send image");
         return;
@@ -8389,6 +8409,9 @@ capSendBtn.addEventListener("click", async () => {
     } else {
       socket.send(JSON.stringify(m));
       sbInsert({ ts: m.ts, sender: myName, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) });
+    }
+    if (typeof nsfwModerateMessage === "function") {
+      nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: myName, url, blob });
     }
   } catch (e) {
     removeUploadPlaceholder(ph);
@@ -9741,7 +9764,10 @@ iconInput.addEventListener("change", async () => {
     const url = String(up2.url || "");
     if (up2.error || !url) { toast("Upload failed: " + (up2.error || "unknown error")); return; }
     const r = await socket.rpc.setIcon(url);
-    if (r === "ok") toast("Group icon updated");
+    if (r === "ok") {
+      toast("Group icon updated");
+      if (typeof nsfwModerateGroupIcon === "function") nsfwModerateGroupIcon(url, blob);
+    }
     else toast("Couldn't set icon: " + r);
   } catch (e) {
     toast("Upload failed.");
@@ -12223,6 +12249,7 @@ if (profPhotoBtn && profPhotoInput) {
         syncSettingsPage();
         syncBottomMenu();
         toast("Profile photo updated");
+        if (typeof nsfwModeratePfp === "function") nsfwModeratePfp(myName, url, blob);
       } else {
         toast("Couldn't save photo");
       }
@@ -13339,6 +13366,322 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
+
+/* ---------- Asynchronous Open-Source NSFW Moderation (NSFWJS + TensorFlow.js) ----------
+   Media (photos, GIFs, profile pictures, group icons) is sent immediately with
+   zero pre-send delay. Verification runs concurrently in the background using
+   the free, unlimited, open-source NSFWJS classifier (MobileNetV2) and
+   automatically deletes/reverts any flagged post or avatar once detected. */
+const NSFW_TF_CDN = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js";
+const NSFW_LIB_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@2.4.2/dist/nsfwjs.min.js";
+const NSFW_MODEL_URLS = [
+  "https://cdn.jsdelivr.net/gh/infinitered/nsfwjs@master/example/nsfw_demo/public/quant_nsfw_mobilenet/",
+  "https://unpkg.com/nsfwjs@2.4.2/dist/models/mobilenet_v2/"
+];
+let _nsfwModelPromise = null;
+const _nsfwUrlCache = new Map();
+const _nsfwInFlight = new Map();
+
+function loadExternalScriptOnce(src, globalName) {
+  if (globalName && window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-nsfw-src="' + src + '"]');
+    if (existing) {
+      if (globalName && window[globalName]) { resolve(window[globalName]); return; }
+      existing.addEventListener("load", () => resolve(globalName ? window[globalName] : true), { once: true });
+      existing.addEventListener("error", () => reject(new Error("script load failed: " + src)), { once: true });
+      return;
+    }
+    const s = document.createElement("script");
+    s.async = true;
+    s.crossOrigin = "anonymous";
+    s.dataset.nsfwSrc = src;
+    s.src = src;
+    s.onload = () => resolve(globalName ? window[globalName] : true);
+    s.onerror = () => {
+      s.remove();
+      reject(new Error("script load failed: " + src));
+    };
+    document.head.appendChild(s);
+  });
+}
+
+function getNsfwModel() {
+  if (_nsfwModelPromise) return _nsfwModelPromise;
+  _nsfwModelPromise = (async () => {
+    await loadExternalScriptOnce(NSFW_TF_CDN, "tf");
+    await loadExternalScriptOnce(NSFW_LIB_CDN, "nsfwjs");
+    if (!window.nsfwjs || typeof window.nsfwjs.load !== "function") {
+      throw new Error("nsfwjs unavailable");
+    }
+    for (const modelUrl of NSFW_MODEL_URLS) {
+      try {
+        return await window.nsfwjs.load(modelUrl, { size: 224 });
+      } catch (e) {}
+    }
+    return await window.nsfwjs.load();
+  })().catch((err) => {
+    _nsfwModelPromise = null;
+    throw err;
+  });
+  return _nsfwModelPromise;
+}
+
+function isPredictionsNsfw(predictions) {
+  if (!Array.isArray(predictions)) return false;
+  const scores = {};
+  for (const p of predictions) {
+    if (p && p.className) scores[p.className] = Number(p.probability) || 0;
+  }
+  const porn = scores.Porn || 0;
+  const hentai = scores.Hentai || 0;
+  const sexy = scores.Sexy || 0;
+  const neutral = scores.Neutral || 0;
+  const drawing = scores.Drawing || 0;
+  const safeScore = neutral + drawing;
+  if (porn >= 0.48 || hentai >= 0.52) return true;
+  if (porn + hentai >= 0.55) return true;
+  if (sexy >= 0.78 && safeScore < 0.18) return true;
+  if (porn + hentai + sexy >= 0.82 && (porn >= 0.25 || hentai >= 0.28)) return true;
+  return false;
+}
+
+function isUrlPatternNsfw(url) {
+  if (!url) return false;
+  const low = String(url).toLowerCase();
+  return /(?:^|[\/_\-.?&=])(nsfw|xxx|porn|hentai|nude|nudes|boobs|tits|dick|cock|pussy|sex|fuck|blowjob|cumshot|onlyfans|rule34|xvideos|pornhub|redgifs)(?:$|[\/_\-.?&=])/i.test(low);
+}
+
+function loadImageForNsfw(srcUrl, isBlobUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (!isBlobUrl) img.crossOrigin = "anonymous";
+    const timer = setTimeout(() => {
+      img.src = "";
+      reject(new Error("image load timeout"));
+    }, 15000);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("image load error"));
+    };
+    img.src = srcUrl;
+  });
+}
+
+async function checkMediaNsfw(url, blob) {
+  const key = String(url || "");
+  if (key && _nsfwUrlCache.has(key)) return _nsfwUrlCache.get(key);
+  if (key && isUrlPatternNsfw(key)) {
+    _nsfwUrlCache.set(key, true);
+    return true;
+  }
+  if (key && !blob && _nsfwInFlight.has(key)) return _nsfwInFlight.get(key);
+
+  const task = (async () => {
+    const model = await getNsfwModel();
+    let objUrl = "";
+    try {
+      let targetSrc = key;
+      let isBlob = false;
+      if (blob instanceof Blob) {
+        objUrl = URL.createObjectURL(blob);
+        targetSrc = objUrl;
+        isBlob = true;
+      } else if (key) {
+        const giphy = typeof giphyMediaUrls === "function" ? giphyMediaUrls(key) : null;
+        if (giphy && giphy.webp) targetSrc = giphy.webp;
+      }
+      if (!targetSrc) return false;
+
+      let img;
+      try {
+        img = await loadImageForNsfw(targetSrc, isBlob);
+      } catch (err) {
+        if (!isBlob && targetSrc !== key && key) {
+          img = await loadImageForNsfw(key, false);
+        } else {
+          throw err;
+        }
+      }
+
+      const cv = document.createElement("canvas");
+      cv.width = 224;
+      cv.height = 224;
+      const ctx = cv.getContext("2d");
+      ctx.drawImage(img, 0, 0, 224, 224);
+      const predictions = await model.classify(cv);
+      const flagged = isPredictionsNsfw(predictions);
+      if (key) {
+        if (_nsfwUrlCache.size > 400) {
+          const firstKey = _nsfwUrlCache.keys().next().value;
+          if (firstKey) _nsfwUrlCache.delete(firstKey);
+        }
+        _nsfwUrlCache.set(key, flagged);
+      }
+      return flagged;
+    } finally {
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    }
+  })().catch(() => false).finally(() => {
+    if (key) _nsfwInFlight.delete(key);
+  });
+
+  if (key && !blob) _nsfwInFlight.set(key, task);
+  return task;
+}
+
+function purgeNsfwMessageEverywhere(info) {
+  const { mode, peer, id, ts, from } = info || {};
+  const sender = from || myName;
+  const numTs = Number(ts) || null;
+  const strId = id ? String(id) : "";
+  const isMyPost = !!(sender && myName && sender === myName);
+
+  if (mode === "dm" && peer) {
+    // Remove from open or stashed DM DOM
+    const hosts = [dmMessagesEl, dmDom.get(peer)].filter(Boolean);
+    for (const h of hosts) {
+      const n = findMsgDomIn(h, strId, sender, numTs);
+      if (n) {
+        msgByWrapCleanup(h);
+        n.remove();
+        if (convo.mode === "dm" && convo.peer === peer) updateBubbleTails();
+      }
+    }
+    const cached = dmFullMsgsByPeer.get(peer);
+    if (cached && cached.length) {
+      const idx = cached.findIndex((x) => x && ((strId && String(x.id || "") === strId) || (sender && numTs != null && x.from === sender && Number(x.ts) === numTs)));
+      if (idx !== -1) {
+        cached.splice(idx, 1);
+        const sIdx = dmRenderedStartByPeer.get(peer);
+        const eIdx = dmRenderedEndByPeer.get(peer);
+        if (typeof sIdx === "number" && idx < sIdx) dmRenderedStartByPeer.set(peer, Math.max(0, sIdx - 1));
+        if (typeof eIdx === "number" && idx < eIdx) dmRenderedEndByPeer.set(peer, Math.max(0, eIdx - 1));
+      }
+    }
+    if (isMyPost && numTs) sbDmMirrorDelete(peer, { ts: numTs, from: sender });
+    if (isMyPost && isSocketReadyToSend()) {
+      dmSendTo(peer, { ev: "del", id: strId, ts: numTs, from: sender });
+    }
+    refreshListView();
+    if (isMyPost) toast("NSFW media detected and removed");
+    return;
+  }
+
+  // Room message removal ( retry briefly in case broadcast echo is still arriving )
+  const tryRemoveRoom = () => {
+    const n = findMsgDom(strId, sender, numTs);
+    if (n) {
+      if (n.dataset.ts && n.dataset.from) {
+        sbDeleteBy(n.dataset.ts, n.dataset.from);
+        rxKvDrop(n.dataset.from, n.dataset.ts);
+      }
+      n.remove();
+      updateBubbleTails();
+      refreshListView();
+      return true;
+    }
+    return false;
+  };
+
+  if (!tryRemoveRoom()) {
+    setTimeout(tryRemoveRoom, 450);
+    setTimeout(tryRemoveRoom, 1400);
+  }
+  if (numTs && sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
+    sbDeleteBy(numTs, sender);
+  }
+  if (isSocketReadyToSend() && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
+    socket.send(JSON.stringify({
+      t: "del",
+      id: strId,
+      silent: true,
+      ts: numTs,
+      from: sender
+    }));
+  }
+  if (isMyPost) toast("NSFW media detected and removed");
+}
+
+function nsfwModerateMessage(info) {
+  if (!info || (!info.url && !info.blob)) return;
+  const sender = info.from || myName;
+  const canAct = (sender && myName && sender === myName) || isAdmin() || verifiedSet.has(myName);
+  checkMediaNsfw(info.url, info.blob).then((flagged) => {
+    if (!flagged) return;
+    if (canAct) {
+      purgeNsfwMessageEverywhere(info);
+    } else {
+      // Hide locally even for non-moderators if an external NSFW image arrives
+      const n = info.mode === "dm"
+        ? findMsgDomIn(convo.mode === "dm" && convo.peer === info.peer ? dmMessagesEl : dmDom.get(info.peer), String(info.id || ""), sender, info.ts)
+        : findMsgDom(String(info.id || ""), sender, info.ts);
+      if (n) n.remove();
+    }
+  }).catch(() => {});
+}
+
+function nsfwModeratePfpDraft(url, blob, expectedName) {
+  if (!url) return;
+  checkMediaNsfw(url, blob).then((flagged) => {
+    if (!flagged) return;
+    if (pfpDraft === url) {
+      pfpDraft = "";
+      renderPfpPreview();
+    }
+    const targetName = myName || expectedName || "";
+    if (targetName && pfpFor(targetName) === url) {
+      setPfpLocal(targetName, "");
+      if (socket && socket.readyState === 1 && socket.rpc && typeof socket.rpc.removePfp === "function") {
+        socket.rpc.removePfp(JSON.stringify({ name: targetName })).catch(() => {});
+      }
+      if (typeof syncProfilePage === "function") syncProfilePage();
+      if (typeof syncSettingsPage === "function") syncSettingsPage();
+      if (typeof syncBottomMenu === "function") syncBottomMenu();
+    }
+    toast("NSFW profile photo detected and removed");
+  }).catch(() => {});
+}
+
+function nsfwModeratePfp(name, url, blob) {
+  if (!name || !url || url === BANNED_AVATAR) return;
+  checkMediaNsfw(url, blob).then((flagged) => {
+    if (!flagged) return;
+    if (pfpFor(name) !== url) return;
+    setPfpLocal(name, "");
+    const isMe = !!(myName && name.toLowerCase() === myName.toLowerCase());
+    if ((isMe || isAdmin()) && socket && socket.readyState === 1 && socket.rpc && typeof socket.rpc.removePfp === "function") {
+      socket.rpc.removePfp(JSON.stringify({ name })).catch(() => {});
+    }
+    if (typeof syncProfilePage === "function") syncProfilePage();
+    if (typeof syncSettingsPage === "function") syncSettingsPage();
+    if (typeof syncBottomMenu === "function") syncBottomMenu();
+    if (isMe) toast("NSFW profile photo detected and removed");
+  }).catch(() => {});
+}
+
+function nsfwModerateGroupIcon(url, blob) {
+  if (!url) return;
+  checkMediaNsfw(url, blob).then((flagged) => {
+    if (!flagged) return;
+    if (currentIconUrl !== url) return;
+    applyIcon("");
+    if (isAdmin() && socket && socket.readyState === 1 && socket.rpc && typeof socket.rpc.setIcon === "function") {
+      socket.rpc.setIcon("").catch(() => {});
+      toast("NSFW group icon detected and removed");
+    }
+    if (typeof syncProfilePage === "function") syncProfilePage();
+  }).catch(() => {});
+}
+
+// Pre-warm the NSFW model on idle so background checks finish even faster
+if (typeof window !== "undefined") {
+  setTimeout(() => { getNsfwModel().catch(() => {}); }, 3500);
+}
 
 // Last thing in the module: nothing above is in a temporal dead zone any more,
 // so the first layout/list pass is safe to run (and it decides which layout the

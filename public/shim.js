@@ -1111,6 +1111,26 @@ SupaSocket.prototype.rpc.getOnline = function () {
 SupaSocket.prototype.rpc.getPfps = function () {
   return metaGet("pfps", {}).then(function (p) { return JSON.stringify(p && typeof p === "object" ? p : {}); });
 };
+SupaSocket.prototype.rpc.removePfp = function (data) {
+  var self = this;
+  if (!self._named || !self._myName) return Promise.resolve("not_logged_in");
+  var target = self._myName;
+  if (data) {
+    var d = data;
+    if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = { name: d }; } }
+    if (d && d.name) target = String(d.name).trim().slice(0, 20);
+  }
+  if (!target) return Promise.resolve("invalid");
+  if (target !== self._myName && self._myName !== ADMIN_NAME) return Promise.resolve("forbidden");
+  return metaGet("pfps", {}).then(function (p) {
+    p = (p && typeof p === "object") ? p : {};
+    delete p[target];
+    return metaSet("pfps", p).then(function () {
+      self._broad({ t: "pfp", name: target, url: "" });
+      return "ok";
+    });
+  }).catch(function () { return "db_error"; });
+};
 SupaSocket.prototype.rpc.getProfiles = function () {
   return metaGet("profiles", {}).then(function (p) { return JSON.stringify(p && typeof p === "object" ? p : {}); });
 };
