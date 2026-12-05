@@ -2735,7 +2735,8 @@ let pendingDelIds = [];
 const uploadPlaceholders = [];
 const bannedNames = new Set();
 
-function isAdmin() { return myName === "admin"; }
+let adminImpersonating = false;
+function isAdmin() { return myName === "admin" || adminImpersonating; }
 
 // Verified users may delete any message except the admin's or another verified
 // user's (the server enforces the same rule, so this only drives the UI).
@@ -2754,9 +2755,17 @@ function nodeDeletable(n) {
 }
 
 function showBannedModal() {
+  if (adminImpersonating) {
+    toast("Simulated user \u201C" + (myName || "user") + "\u201D was banned — returning to Admin");
+    if (typeof returnToAdminSession === "function") returnToAdminSession();
+    return;
+  }
   bannedModal.classList.remove("hide");
 }
-bannedOkBtn.addEventListener("click", () => bannedModal.classList.add("hide"));
+bannedOkBtn.addEventListener("click", () => {
+  bannedModal.classList.add("hide");
+  if (adminImpersonating && typeof returnToAdminSession === "function") returnToAdminSession();
+});
 
 const plogoutModal = document.getElementById("plogoutModal");
 const plogoutDesc = document.getElementById("plogoutDesc");
@@ -4849,6 +4858,83 @@ function sendFakeSys(suffix) {
 document.getElementById("asJoinBtn").addEventListener("click", () => sendFakeSys(" joined"));
 document.getElementById("asLeftBtn").addEventListener("click", () => sendFakeSys(" left"));
 
+const adminImpBar = document.getElementById("adminImpBar");
+const adminImpName = document.getElementById("adminImpName");
+const adminImpBackBtn = document.getElementById("adminImpBackBtn");
+
+function syncAdminImpBar() {
+  if (!adminImpBar) return;
+  const active = !!(adminImpersonating && myName && myName !== "admin");
+  adminImpBar.classList.toggle("hide", !active);
+  if (active && adminImpName) adminImpName.textContent = myName;
+}
+
+async function loginAsFakeUser(name) {
+  if (!isAdmin() || !socket || socket.readyState !== 1) return;
+  const target = String(name || "").trim().slice(0, 20);
+  if (!target) return;
+  try {
+    const r = socket.rpc && socket.rpc.loginAsFake
+      ? await socket.rpc.loginAsFake(JSON.stringify({ name: target }))
+      : "error";
+    if (r !== "ok") {
+      toast("Couldn't switch to " + target);
+      return;
+    }
+    adminImpersonating = true;
+    myName = target;
+    savedNickApplied = true;
+    joinedOnce = true;
+    reclassifyOwnership();
+    updateGate();
+    applyHeader();
+    syncAdminImpBar();
+    refreshFakeList();
+    if (typeof syncProfilePage === "function") syncProfilePage();
+    if (typeof syncSettingsPage === "function") syncSettingsPage();
+    if (typeof syncBottomMenu === "function") syncBottomMenu();
+    if (typeof closeAdminPanel === "function") closeAdminPanel();
+    else adminSide.classList.add("hide");
+    toast("Now logged in as " + target + " (admin session preserved)");
+  } catch (e) {
+    toast("Couldn't switch user");
+  }
+}
+
+async function returnToAdminSession() {
+  if (!socket || socket.readyState !== 1) {
+    adminImpersonating = false;
+    myName = "admin";
+    syncAdminImpBar();
+    return;
+  }
+  try {
+    if (socket.rpc && socket.rpc.returnToAdmin) {
+      await socket.rpc.returnToAdmin("");
+    }
+  } catch (e) {}
+  adminImpersonating = false;
+  myName = "admin";
+  savedNick = "admin";
+  savedNickApplied = true;
+  joinedOnce = true;
+  bannedModal.classList.add("hide");
+  addAdminActionButtons();
+  reclassifyOwnership();
+  updateGate();
+  applyHeader();
+  syncAdminImpBar();
+  refreshFakeList();
+  if (typeof syncProfilePage === "function") syncProfilePage();
+  if (typeof syncSettingsPage === "function") syncSettingsPage();
+  if (typeof syncBottomMenu === "function") syncBottomMenu();
+  toast("Returned to Admin");
+}
+
+if (adminImpBackBtn) {
+  adminImpBackBtn.addEventListener("click", () => returnToAdminSession());
+}
+
 function refreshFakeList() {
   asFakeList.textContent = "";
   if (asFakeClearAllBtn) asFakeClearAllBtn.classList.toggle("hide", fakeUsers.size === 0);
@@ -4868,6 +4954,15 @@ function refreshFakeList() {
     row.appendChild(left);
 
     const btns = el("div", "asFakeItemBtns");
+    const isLoggedAsThis = adminImpersonating && myName === n;
+    const loginB = el("button", "asTextAct", isLoggedAsThis ? "Back to Admin" : "Log in as");
+    loginB.type = "button";
+    loginB.title = isLoggedAsThis ? "Return to your Admin account" : "Switch into this simulated user to test sending photos, DMs, or bans";
+    loginB.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (isLoggedAsThis) returnToAdminSession();
+      else loginAsFakeUser(n);
+    });
     const sendB = el("button", "asTextAct", n === selectedFake ? "Active" : "Send as");
     sendB.type = "button";
     sendB.addEventListener("click", (e) => { e.stopPropagation(); selectFake(n); asFakeMsg.focus(); });
@@ -4876,12 +4971,14 @@ function refreshFakeList() {
     delB.addEventListener("click", (e) => {
       e.stopPropagation();
       if (!socket || socket.readyState !== 1) return;
+      if (adminImpersonating && myName === n) returnToAdminSession();
       socket.send(JSON.stringify({ t: "sysmsg", text: n + " left", presence: "left", ts: Date.now() }));
       fakeUsers.delete(n);
       if (selectedFake === n) { selectedFake = null; asFakeSendRow.classList.add("hide"); }
       refreshFakeList();
       renderAdminUsers();
     });
+    btns.appendChild(loginB);
     btns.appendChild(sendB);
     btns.appendChild(delB);
     row.appendChild(btns);

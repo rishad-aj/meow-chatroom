@@ -534,6 +534,51 @@ body.dark .actTool { background: rgba(38, 38, 44, 0.78); border-color: rgba(255,
 body.dark .actTool:hover { background: rgba(54, 54, 62, 0.88); }
 
 
+/* ---------- admin impersonation pill ---------- */
+#adminImpBar {
+  position: fixed;
+  top: 70px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid rgba(38, 120, 182, 0.22);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  font-size: 12.5px;
+  color: #1c242b;
+  z-index: 65;
+}
+#adminImpBar.hide { display: none !important; }
+#adminImpBar .adminImpTxt b {
+  color: #2678b6;
+  font-weight: 600;
+}
+#adminImpBar #adminImpBackBtn {
+  border: none;
+  background: #2678b6;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+#adminImpBar #adminImpBackBtn:hover { opacity: 0.9; }
+body.dark #adminImpBar {
+  background: rgba(31, 31, 35, 0.92);
+  border-color: rgba(135, 116, 225, 0.35);
+  color: #f2f2f7;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+body.dark #adminImpBar .adminImpTxt b { color: #a896ff; }
+body.dark #adminImpBar #adminImpBackBtn { background: #8774e1; }
+
 /* ---------- pinned message bar ---------- */
 #pinnedBar {
   display: flex; align-items: center; gap: 8px;

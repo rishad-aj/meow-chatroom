@@ -839,7 +839,7 @@ SupaSocket.prototype.send = function (str) {
   } else if (m.t === "typing") {
     self._broad({ t: "typing", from: self._myName, uid: self._myUid || "" });
   } else if (m.t === "sysmsg") {
-    if (self._myName !== ADMIN_NAME) return;
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return;
     var isPres = m.presence === "join" || m.presence === "left";
     var txt = String(m.text || "").trim().slice(0, isPres ? 100 : 240);
     if (!txt) return;
@@ -1318,7 +1318,7 @@ SupaSocket.prototype.rpc.setName = function (data) {
 };
 SupaSocket.prototype.rpc.fakeSay = function (data) {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   var d = {};
   try { d = JSON.parse(data); } catch (e) {}
   var name = String(d.name || "").trim().slice(0, 20);
@@ -1346,13 +1346,58 @@ SupaSocket.prototype.rpc.fakeSay = function (data) {
 };
 SupaSocket.prototype.rpc.getFakeUsers = function () {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   return metaGet("fake", []).then(function (f) { return JSON.stringify(Array.isArray(f) ? f : []); });
 };
 SupaSocket.prototype.rpc.clearFakeUsers = function () {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   return metaSet("fake", []).then(function () {
+    self._presence();
+    return "ok";
+  });
+};
+SupaSocket.prototype.rpc.loginAsFake = function (data) {
+  var self = this;
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
+  var d = {};
+  try { d = typeof data === "string" ? JSON.parse(data) : (data || {}); } catch (e) { d = { name: data }; }
+  var target = String((d && d.name) || "").trim().slice(0, 20);
+  if (!nameValid(target) || nameHasBlacklisted(target) || /^admin$/i.test(target) || target.toLowerCase() === DELETED_NAME.toLowerCase()) {
+    return Promise.resolve("invalid");
+  }
+  if (protectedUser(target)) return Promise.resolve("invalid");
+  var old = self._myName;
+  self._adminImpersonating = true;
+  self._myName = target;
+  self._named = true;
+  self._expectName = target;
+  if (old) self._suppressLeave(old);
+  self._cancelLeave(target);
+  try { self._room.track({ name: target, uid: self._myUid || "", named: true }); } catch (e) {}
+  return metaGet("fake", []).then(function (fake) {
+    fake = Array.isArray(fake) ? fake : [];
+    if (fake.indexOf(target) === -1) fake.push(target);
+    return metaSet("fake", fake);
+  }).catch(function () {}).then(function () {
+    return self._ensureInbox(target);
+  }).then(function () {
+    self._presence();
+    return "ok";
+  });
+};
+SupaSocket.prototype.rpc.returnToAdmin = function () {
+  var self = this;
+  if (!self._adminImpersonating && self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  var old = self._myName;
+  self._adminImpersonating = false;
+  self._myName = ADMIN_NAME;
+  self._named = true;
+  self._expectName = ADMIN_NAME;
+  if (old) self._suppressLeave(old);
+  self._cancelLeave(ADMIN_NAME);
+  try { self._room.track({ name: ADMIN_NAME, uid: self._myUid || "", named: true }); } catch (e) {}
+  return self._ensureInbox(ADMIN_NAME).then(function () {
     self._presence();
     return "ok";
   });
@@ -1368,12 +1413,12 @@ SupaSocket.prototype.rpc.banUser = function (data) {
   var self = this;
   return metaGet("verified", []).then(function (v) {
     var verified = Array.isArray(v) ? v : [];
-    if (self._myName !== ADMIN_NAME && verified.indexOf(self._myName) === -1) return "admin only";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
     var d = {};
     try { d = JSON.parse(data); } catch (e) {}
     var target = String(d.name || "").trim().slice(0, 20);
     if (!target || target === ADMIN_NAME) return "invalid";
-    if (self._myName !== ADMIN_NAME && protectedUser(target)) return "protected";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
     return metaGet("bans", []).then(function (b) {
       var bans = Array.isArray(b) ? b : [];
       if (bans.some(function (r) { return r && r.name === target; })) return "already banned";
@@ -1543,12 +1588,12 @@ SupaSocket.prototype.rpc.unbanUser = function (data) {
   var self = this;
   return metaGet("verified", []).then(function (v) {
     var verified = Array.isArray(v) ? v : [];
-    if (self._myName !== ADMIN_NAME && verified.indexOf(self._myName) === -1) return "admin only";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
     var d = {};
     try { d = JSON.parse(data); } catch (e) {}
     var target = String(d.name || "").trim().slice(0, 20);
     if (!target) return "invalid";
-    if (self._myName !== ADMIN_NAME && protectedUser(target)) return "protected";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
     return metaGet("bans", []).then(function (b) {
       var bans = (Array.isArray(b) ? b : []).filter(function (r) { return !(r && r.name === target); });
       return metaSet("bans", bans).then(function () {
@@ -1560,7 +1605,7 @@ SupaSocket.prototype.rpc.unbanUser = function (data) {
 };
 SupaSocket.prototype.rpc.verifyUser = function (data) {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   var d = {};
   try { d = JSON.parse(data); } catch (e) {}
   var target = String(d.name || "").trim().slice(0, 20);
@@ -1577,7 +1622,7 @@ SupaSocket.prototype.rpc.verifyUser = function (data) {
 };
 SupaSocket.prototype.rpc.unverifyUser = function (data) {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   var d = {};
   try { d = JSON.parse(data); } catch (e) {}
   var target = String(d.name || "").trim().slice(0, 20);
@@ -1689,17 +1734,17 @@ SupaSocket.prototype.rpc.dmDelete = function (data) {
 };
 SupaSocket.prototype.rpc.getDeleted = function () {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("[]");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("[]");
   return metaGet("deleted", []).then(function (d) { return JSON.stringify(Array.isArray(d) ? d : []); });
 };
 SupaSocket.prototype.rpc.clearDeleted = function () {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   return metaSet("deleted", []).then(function () { return "ok"; });
 };
 SupaSocket.prototype.rpc.importDeleted = function (data) {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   var list = [];
   try { list = JSON.parse(data); } catch (e) { return Promise.resolve("[]"); }
   if (!Array.isArray(list)) return Promise.resolve("[]");
