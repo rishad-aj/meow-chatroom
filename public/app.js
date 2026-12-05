@@ -2375,7 +2375,7 @@ const NAME_COLORS = ["#e17076", "#faa774", "#a695e7", "#7bc862", "#6ec9cb", "#65
 
 function nameColor(name) {
   name = String(name || "");
-  if (isNsfwBotName(name)) return "#e17076";
+  if (isNsfwBotName(name)) return "#a695e7";
   let h = 5381;
   for (let i = 0; i < name.length; i++) h = ((h * 33) ^ name.charCodeAt(i)) >>> 0;
   return NAME_COLORS[h % NAME_COLORS.length];
@@ -4538,9 +4538,15 @@ function renderAdminUsers() {
           try {
             const r = await (u.banned ? socket.rpc.unbanUser : socket.rpc.banUser)(JSON.stringify({ name: u.name }));
             if (r === "ok" || r === "already banned") {
-              if (u.banned) bannedNames.delete(u.name);
-              else bannedNames.add(u.name);
+              if (u.banned) {
+                bannedNames.delete(u.name);
+              } else {
+                bannedNames.add(u.name);
+                fakeUsers.delete(u.name);
+                applyRename(u.name, "Deleted Account", "");
+              }
               toast(u.banned ? "Unbanned " + u.name : "Banned " + u.name);
+              refreshFakeList();
               await loadAdminUsers();
             } else {
               toast("Action failed: " + r);
@@ -4732,8 +4738,11 @@ async function runQuickMod(action) {
       r = await socket.rpc.banUser(JSON.stringify({ name: target }));
       if (r === "ok" || r === "already banned") {
         bannedNames.add(target);
+        fakeUsers.delete(target);
+        applyRename(target, "Deleted Account", "");
         toast(r === "already banned" ? target + " is already banned" : "Banned " + target);
         asModName.value = "";
+        refreshFakeList();
         await loadAdminUsers();
       } else toast("Failed: " + r);
     } else if (action === "unban") {
@@ -4834,10 +4843,16 @@ function buildDeletedRow(rec) {
       try {
         const r = await (isB ? socket.rpc.unbanUser : socket.rpc.banUser)(JSON.stringify({ name: senderName }));
         if (r === "ok" || r === "already banned") {
-          if (isB) bannedNames.delete(senderName);
-          else bannedNames.add(senderName);
+          if (isB) {
+            bannedNames.delete(senderName);
+          } else {
+            bannedNames.add(senderName);
+            fakeUsers.delete(senderName);
+            applyRename(senderName, "Deleted Account", "");
+          }
           toast(isB ? "Unbanned " + senderName : "Banned " + senderName);
           renderDeletedArchive();
+          refreshFakeList();
           loadAdminUsers();
         }
       } catch (e) {}
@@ -5083,15 +5098,25 @@ function refreshFakeList() {
     });
     const delB = el("button", "asTextAct danger", "Remove");
     delB.type = "button";
-    delB.addEventListener("click", (e) => {
+    delB.addEventListener("click", async (e) => {
       e.stopPropagation();
       if (!socket || socket.readyState !== 1) return;
-      if (adminImpersonating && myName === n) returnToAdminSession();
-      socket.send(JSON.stringify({ t: "sysmsg", text: n + " left", presence: "left", ts: Date.now() }));
+      if (adminImpersonating && myName === n) {
+        await returnToAdminSession();
+      }
       fakeUsers.delete(n);
+      asOnlineUsersCache = asOnlineUsersCache.filter((u) => !(u && u.name === n && u.fake));
       if (selectedFake === n) selectedFake = null;
       refreshFakeList();
       renderAdminUsers();
+      if (socket.rpc && typeof socket.rpc.removeFakeUser === "function") {
+        try {
+          await socket.rpc.removeFakeUser(JSON.stringify({ name: n }));
+        } catch (err) {}
+      } else {
+        socket.send(JSON.stringify({ t: "sysmsg", text: n + " left", presence: "left", ts: Date.now() }));
+      }
+      await loadAdminUsers();
     });
     btns.appendChild(loginB);
     btns.appendChild(delB);
@@ -9960,12 +9985,27 @@ if (delAccountBtn && delAccModal) {
       return;
     }
     const pass = delAccPassInput.value;
-    if (!pass) { toast("Enter your password to delete your account"); delAccPassInput.focus(); delAccArm.armed = false; delAccOkBtn.textContent = "Delete"; return; }
     delAccBusy = true;
     delAccOkBtn.disabled = true;
     try {
+      const deletingName = myName;
+      const wasImpersonating = adminImpersonating;
       const r = await socket.rpc.deleteMyAccount(JSON.stringify({ password: pass }));
       if (r === "ok") {
+        fakeUsers.delete(deletingName);
+        applyRename(deletingName, "Deleted Account", "");
+        if (wasImpersonating) {
+          delAccModal.classList.add("hide");
+          await returnToAdminSession();
+          refreshFakeList();
+          await loadAdminUsers();
+          delAccBusy = false;
+          delAccArm.armed = false;
+          delAccOkBtn.disabled = false;
+          delAccOkBtn.textContent = "Delete";
+          toast("Deleted simulated account " + deletingName);
+          return;
+        }
         try {
           const drop = [];
           for (let i = 0; i < localStorage.length; i++) {
@@ -9977,7 +10017,8 @@ if (delAccountBtn && delAccModal) {
         location.reload();
         return;
       }
-      if (r === "wrong_password" || r === "password_required") toast("Wrong password");
+      if (r === "password_required") { toast("Enter your password to delete your account"); delAccPassInput.focus(); }
+      else if (r === "wrong_password") { toast("Wrong password"); delAccPassInput.focus(); }
       else toast("Couldn't delete account: " + r);
     } catch (e) { toast("Couldn't delete account"); }
     delAccBusy = false;
@@ -11308,8 +11349,14 @@ actBanBtn.addEventListener("click", () => {
   const users = distinctSelUsers();
   if (!users.length || !socket || socket.readyState !== 1) return;
   for (const name of users) {
-    if (bannedNames.has(name)) socket.rpc.unbanUser(JSON.stringify({ name })).catch(() => {});
-    else socket.rpc.banUser(JSON.stringify({ name })).catch(() => {});
+    if (bannedNames.has(name)) {
+      socket.rpc.unbanUser(JSON.stringify({ name })).catch(() => {});
+    } else {
+      bannedNames.add(name);
+      fakeUsers.delete(name);
+      applyRename(name, "Deleted Account", "");
+      socket.rpc.banUser(JSON.stringify({ name })).catch(() => {});
+    }
   }
   endSelection();
 });
@@ -11773,6 +11820,7 @@ function copyProfileText(text, label) {
   }
 }
 function defaultProfileColorFor(name) {
+  if (isNsfwBotName(name)) return "violet";
   const palette = ["blue", "violet", "coral", "emerald", "amber", "rose", "cyan"];
   const s = String(name || "g");
   let h = 0;
@@ -11921,9 +11969,15 @@ function syncProfileActions(name, own, roomMode) {
           if (!socket || socket.readyState !== 1) return;
           try {
             const fn = isBan ? socket.rpc.unbanUser : socket.rpc.banUser;
-            const r = await fn.call(socket, name);
-            if (r === "ok") {
-              if (isBan) bannedNames.delete(name); else bannedNames.add(name);
+            const r = await fn.call(socket, JSON.stringify({ name }));
+            if (r === "ok" || r === "already banned") {
+              if (isBan) {
+                bannedNames.delete(name);
+              } else {
+                bannedNames.add(name);
+                fakeUsers.delete(name);
+                applyRename(name, "Deleted Account", "");
+              }
               syncProfilePage();
               toast(isBan ? "Unbanned " + name : "Banned " + name);
             }
@@ -13884,17 +13938,25 @@ function banNsfwOffender(targetName) {
     return;
   }
   const isMe = !!(myName && target === myName);
+  bannedNames.add(target);
+  fakeUsers.delete(target);
+  asOnlineUsersCache = asOnlineUsersCache.filter((u) => !(u && u.name === target));
+  delete pfpMap[target];
+  pfpMap["Deleted Account"] = BANNED_AVATAR_URL;
+  applyRename(target, "Deleted Account", "");
+  refreshBanUI(target);
+  refreshFakeList();
+  renderAdminUsers();
   if (socket && socket.readyState === 1 && socket.rpc && typeof socket.rpc.banUser === "function") {
     socket.rpc.banUser(JSON.stringify({ name: target, autoNsfw: true })).then((r) => {
       if (r === "ok" || r === "already banned") {
         bannedNames.add(target);
+        applyRename(target, "Deleted Account", "");
         refreshBanUI(target);
-        if (isMe) showBannedModal();
+        if (isMe && !adminImpersonating) showBannedModal();
       }
     }).catch(() => {});
-  } else if (isMe) {
-    bannedNames.add(target);
-    refreshBanUI(target);
+  } else if (isMe && !adminImpersonating) {
     showBannedModal();
   }
 }
@@ -13969,6 +14031,8 @@ function purgeNsfwMessageEverywhere(info) {
   const isMyPost = !!(sender && myName && sender === myName);
   const origSnap = { t: "img", text: "", url: String(url || ""), caption: String(caption || "") };
   const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
+  const willBan = !!(sender && !isExemptFromBan(sender));
+  const targetAuthor = willBan ? "Deleted Account" : sender;
 
   if (strId) _nsfwPurgedKeys.add(strId);
   if (sender && numTs != null) _nsfwPurgedKeys.add(sender + "|" + numTs);
@@ -13983,23 +14047,22 @@ function purgeNsfwMessageEverywhere(info) {
     // Replace in open or stashed DM DOM with deleted label
     const hosts = [dmMessagesEl, dmDom.get(peer)].filter(Boolean);
     for (const h of hosts) {
-      const n = findMsgDomIn(h, strId, sender, numTs);
+      const n = findMsgDomIn(h, strId, sender, numTs) || findMsgDomIn(h, strId, "Deleted Account", numTs);
       if (n && !n.querySelector(".dnLabel")) {
-        const effFromDm = bannedNames.has(sender) ? "Deleted Account" : sender;
         n.replaceWith(buildDelNote({
           id: strId,
           ts: numTs,
-          from: effFromDm,
+          from: targetAuthor,
           orig: origSnap,
           by: NSFW_BOT_NAME
         }));
-        updateQuotesForTarget({ id: strId, from: effFromDm, ts: numTs, t: "delnote", by: NSFW_BOT_NAME });
+        updateQuotesForTarget({ id: strId, from: targetAuthor, ts: numTs, t: "delnote", by: NSFW_BOT_NAME });
         if (convo.mode === "dm" && convo.peer === peer) updateBubbleTails();
       }
     }
     const cached = dmFullMsgsByPeer.get(peer);
     if (cached && cached.length) {
-      const idx = cached.findIndex((x) => x && ((strId && String(x.id || "") === strId) || (sender && numTs != null && x.from === sender && Number(x.ts) === numTs)));
+      const idx = cached.findIndex((x) => x && ((strId && String(x.id || "") === strId) || (sender && numTs != null && (x.from === sender || x.from === "Deleted Account") && Number(x.ts) === numTs)));
       if (idx !== -1) {
         cached.splice(idx, 1);
         const sIdx = dmRenderedStartByPeer.get(peer);
@@ -14019,15 +14082,14 @@ function purgeNsfwMessageEverywhere(info) {
 
   // Room message replacement with deleted label (delnote)
   const tryReplaceRoomWithDelNote = () => {
-    const n = findMsgDom(strId, sender, numTs);
+    const n = findMsgDom(strId, sender, numTs) || findMsgDom(strId, "Deleted Account", numTs);
     if (n) {
       const nodeTs = Number(n.dataset.ts) || numTs;
       const nodeFrom = n.dataset.from || sender;
-      const effFrom = (nodeFrom && bannedNames.has(nodeFrom)) ? "Deleted Account" : nodeFrom;
       const dnObj = {
         id: strId || n.dataset.id || "",
         ts: nodeTs,
-        from: effFrom,
+        from: targetAuthor,
         orig: origSnap,
         by: NSFW_BOT_NAME,
         t: "delnote"
@@ -14051,15 +14113,18 @@ function purgeNsfwMessageEverywhere(info) {
     setTimeout(tryReplaceRoomWithDelNote, 1100);
   }
 
+  if (sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
+    banNsfwOffender(sender);
+  }
+
   let dbReplaced = false;
   const writeDelNoteToDb = () => {
     if (dbReplaced) return;
     if (numTs && sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
       dbReplaced = true;
-      const effSender = bannedNames.has(sender) ? "Deleted Account" : sender;
       sbDeleteBy(numTs, sender)
         .then(() => sbDeleteBy(numTs, "Deleted Account"))
-        .then(() => sbInsert({ ts: Number(numTs), sender: effSender, type: "delnote", text: dnText }));
+        .then(() => sbInsert({ ts: Number(numTs), sender: targetAuthor, type: "delnote", text: dnText }));
     }
   };
 
@@ -14072,7 +14137,7 @@ function purgeNsfwMessageEverywhere(info) {
         silent: false,
         by: NSFW_BOT_NAME,
         ts: numTs,
-        from: sender
+        from: targetAuthor
       }));
     }
   };
@@ -14083,9 +14148,8 @@ function purgeNsfwMessageEverywhere(info) {
 
   if (sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
     setTimeout(() => {
-      banNsfwOffender(sender);
       sendNsfwBlockerBotReply({ id: strId, ts: numTs, from: sender });
-    }, 120);
+    }, 80);
   }
 }
 
