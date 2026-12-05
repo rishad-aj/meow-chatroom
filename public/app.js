@@ -2773,6 +2773,17 @@ function isAdmin() { return myName === "admin" || !!adminImpersonating; }
 // Verified users may delete any message except the admin's or another verified
 // user's (the server enforces the same rule, so this only drives the UI).
 function canModerateTarget(name) { return !!name && name !== "admin" && !verifiedSet.has(name); }
+function isExemptFromBan(name) {
+  const n = String(name || "").trim();
+  if (!n) return true;
+  if (n.toLowerCase() === "admin") return true;
+  if (verifiedSet.has(n)) return true;
+  const low = n.toLowerCase();
+  for (const v of verifiedSet) {
+    if (String(v || "").toLowerCase() === low) return true;
+  }
+  return false;
+}
 function canDeleteMsg(m) {
   if (!m || !m.from) return false;
   if (isMine(m)) return true;
@@ -2787,6 +2798,10 @@ function nodeDeletable(n) {
 }
 
 function showBannedModal() {
+  if (myName && isExemptFromBan(myName)) {
+    bannedModal.classList.add("hide");
+    return;
+  }
   if (adminImpersonating) {
     toast("Simulated user \u201C" + (myName || "user") + "\u201D was banned — returning to Admin");
     if (typeof returnToAdminSession === "function") returnToAdminSession();
@@ -4469,25 +4484,27 @@ function renderAdminUsers() {
         });
         acts.appendChild(verBtn);
       }
-      const banBtn = el("button", "asTextAct " + (u.banned ? "" : "danger"), u.banned ? "Unban" : "Ban");
-      banBtn.type = "button";
-      banBtn.addEventListener("click", async () => {
-        if (!socket || socket.readyState !== 1) return;
-        banBtn.disabled = true;
-        try {
-          const r = await (u.banned ? socket.rpc.unbanUser : socket.rpc.banUser)(JSON.stringify({ name: u.name }));
-          if (r === "ok" || r === "already banned") {
-            if (u.banned) bannedNames.delete(u.name);
-            else bannedNames.add(u.name);
-            toast(u.banned ? "Unbanned " + u.name : "Banned " + u.name);
-            await loadAdminUsers();
-          } else {
-            toast("Action failed: " + r);
-          }
-        } catch (e) {}
-        banBtn.disabled = false;
-      });
-      acts.appendChild(banBtn);
+      if (!u.verified) {
+        const banBtn = el("button", "asTextAct " + (u.banned ? "" : "danger"), u.banned ? "Unban" : "Ban");
+        banBtn.type = "button";
+        banBtn.addEventListener("click", async () => {
+          if (!socket || socket.readyState !== 1) return;
+          banBtn.disabled = true;
+          try {
+            const r = await (u.banned ? socket.rpc.unbanUser : socket.rpc.banUser)(JSON.stringify({ name: u.name }));
+            if (r === "ok" || r === "already banned") {
+              if (u.banned) bannedNames.delete(u.name);
+              else bannedNames.add(u.name);
+              toast(u.banned ? "Unbanned " + u.name : "Banned " + u.name);
+              await loadAdminUsers();
+            } else {
+              toast("Action failed: " + r);
+            }
+          } catch (e) {}
+          banBtn.disabled = false;
+        });
+        acts.appendChild(banBtn);
+      }
       row.appendChild(acts);
     }
     asUserList.appendChild(row);
@@ -7033,7 +7050,7 @@ function handleMessage(m) {
     loadReactions();
   } else if (m.t === "ban") {
     const name = String(m.name || "");
-    if (!name) return;
+    if (!name || isExemptFromBan(name)) return;
     bannedNames.add(name);
     refreshBanUI(name);
     if (name === myName) showBannedModal();
@@ -7043,6 +7060,7 @@ function handleMessage(m) {
     bannedNames.delete(name);
     refreshBanUI(name);
   } else if (m.t === "you_banned") {
+    if (myName && isExemptFromBan(myName)) return;
     showBannedModal();
   } else if (m.t === "protected_logout") {
     const oldName = String(m.name || "");
@@ -13781,8 +13799,8 @@ async function checkMediaNsfw(url, blob) {
 function banNsfwOffender(targetName) {
   const target = String(targetName || "").trim();
   if (!target || target.toLowerCase() === "deleted account") return;
-  if (target === "admin") {
-    toast("NSFW detected — message deleted (admin account cannot be banned)");
+  if (isExemptFromBan(target)) {
+    toast("NSFW detected — message deleted (" + (target.toLowerCase() === "admin" ? "admin" : "verified user") + " is not banned)");
     return;
   }
   const isMe = !!(myName && target === myName);

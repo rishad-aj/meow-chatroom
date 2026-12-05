@@ -1272,7 +1272,11 @@ SupaSocket.prototype.rpc.setName = function (data) {
   function joinChecks(nm, display, authed) {
     return Promise.all([metaGet("bans", []), metaGet("verified", [])]).then(function (r) {
       var bans = Array.isArray(r[0]) ? r[0] : [];
-      for (var i = 0; i < bans.length; i++) if (bans[i] && String(bans[i].name).toLowerCase() === nm.toLowerCase()) return "banned";
+      var verified = Array.isArray(r[1]) ? r[1] : [];
+      var isExempt = /^admin$/i.test(nm) || verified.some(function (v) { return String(v || "").trim().toLowerCase() === nm.toLowerCase(); });
+      if (!isExempt) {
+        for (var i = 0; i < bans.length; i++) if (bans[i] && String(bans[i].name).toLowerCase() === nm.toLowerCase()) return "banned";
+      }
       if (!authed) {
         var others = self._presenceNames().filter(function (x) { return x.name.toLowerCase() === nm.toLowerCase(); });
         for (var j = 0; j < others.length; j++) {
@@ -1416,9 +1420,14 @@ SupaSocket.prototype.rpc.banUser = function (data) {
     var d = {};
     try { d = typeof data === "string" ? JSON.parse(data) : (data || {}); } catch (e) {}
     var target = String((d && d.name) || "").trim().slice(0, 20);
+    var isTargetAdmin = /^admin$/i.test(target);
+    var isTargetVerified = verified.some(function (vn) {
+      return String(vn || "").trim().toLowerCase() === target.toLowerCase();
+    });
     var isAutoNsfw = !!(d && d.autoNsfw && target && self._myName && target === self._myName);
     if (!isAutoNsfw && self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
-    if (!target || target === ADMIN_NAME) return "invalid";
+    if (!target || isTargetAdmin) return "invalid";
+    if (isTargetVerified) return "verified user cannot be banned";
     if (!isAutoNsfw && self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
     return metaGet("bans", []).then(function (b) {
       var bans = Array.isArray(b) ? b : [];
