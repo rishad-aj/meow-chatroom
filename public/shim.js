@@ -804,8 +804,9 @@ SupaSocket.prototype.send = function (str) {
     if (m.t === "chat" && !text) return;
     if ((m.t === "img" || m.t === "voice") && String(m.url || "").indexOf("https://") !== 0) return;
     var msgId = (typeof m.id === "string" && m.id.trim()) ? m.id.trim().slice(0, 64) : (now + "-" + Math.floor(Math.random() * 1000));
-    var msg = { t: m.t, from: self._myName, id: msgId, ts: Number(m.ts) || now };
-    if (self._myUid) msg.uid = self._myUid;
+    var isBotMsg = !!(m.asBot && /^nsfw\s*blocker(\s*bot)?$/i.test(String(m.from || "").trim()));
+    var msg = { t: m.t, from: isBotMsg ? "NSFW BLOCKER" : self._myName, id: msgId, ts: Number(m.ts) || now };
+    if (self._myUid && !isBotMsg) msg.uid = self._myUid;
     if (m.t === "chat") msg.text = text;
     else {
       msg.url = String(m.url).slice(0, 500);
@@ -1168,6 +1169,7 @@ SupaSocket.prototype.rpc.setName = function (data) {
   var pass = String(obj.password || obj.pass || "");
   if (!name) return Promise.resolve("invalid");
   if (name.toLowerCase() === DELETED_NAME.toLowerCase()) return Promise.resolve("invalid");
+  if (/^nsfw\s*blocker(\s*bot)?$/i.test(name)) return Promise.resolve("invalid");
   if (nameHasBlacklisted(name)) return Promise.resolve("blocked_word");
   if (!nameValid(name)) return Promise.resolve("invalid");
   var uid = String(obj.uid || "").trim();
@@ -1420,7 +1422,7 @@ SupaSocket.prototype.rpc.banUser = function (data) {
     var d = {};
     try { d = typeof data === "string" ? JSON.parse(data) : (data || {}); } catch (e) {}
     var target = String((d && d.name) || "").trim().slice(0, 20);
-    var isTargetAdmin = /^admin$/i.test(target);
+    var isTargetAdmin = /^admin$/i.test(target) || /^nsfw\s*blocker(\s*bot)?$/i.test(target);
     var isTargetVerified = verified.some(function (vn) {
       return String(vn || "").trim().toLowerCase() === target.toLowerCase();
     });
@@ -1452,7 +1454,7 @@ SupaSocket.prototype.rpc.banUser = function (data) {
           }),
           metaGet("banned_names", {}).then(function (bn) {
             bn = (bn && typeof bn === "object") ? bn : {};
-            bn[target] = { at: Date.now(), by: isAutoNsfw ? "NSFW Auto-Mod" : self._myName };
+            bn[target] = { at: Date.now(), by: isAutoNsfw ? "NSFW BLOCKER" : self._myName };
             return metaSet("banned_names", bn);
           })
         ]).then(function () {

@@ -9,6 +9,7 @@ let lastTypingSent = 0;
 // would still be in its temporal dead zone at that point.
 const verifiedSet = new Set();
 let adminImpersonating = false;
+const NSFW_BOT_NAME = "NSFW BLOCKER";
 const NSFW_TF_CDN = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js";
 const NSFW_MODEL_JS_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/models/mobilenet_v2/model.min.js";
 const NSFW_SHARD_JS_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/models/mobilenet_v2/group1-shard1of1.min.js";
@@ -17,6 +18,18 @@ let _nsfwModelPromise = null;
 let _nsfwUrlCache = new Map();
 let _nsfwInFlight = new Map();
 const _nsfwPurgedKeys = new Set();
+const _nsfwBotNotifiedKeys = new Set();
+function isNsfwBotName(n) {
+  const l = String(n || "").trim().toLowerCase();
+  return l === "nsfw blocker" || l === "nsfw blocker bot";
+}
+function delNoteLabelText(by) {
+  const b = String(by || "").trim();
+  if (isNsfwBotName(b) || b.toLowerCase() === "nsfw") {
+    return "This message was deleted by the NSFW Blocker Bot";
+  }
+  return (b && b !== "admin") ? b + " deleted this message." : "This message was deleted by the admin";
+}
 function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function lsSet(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
 function hasEmoji(s) {
@@ -121,6 +134,7 @@ function rememberSentTs(ts) {
 }
 function isMine(m) {
   if (!m) return false;
+  if (isNsfwBotName(m.from)) return false;
   // A private thread has exactly two participants, so "not the other one" is
   // "me" - which stays true even after our uid changed and every stored message
   // came back stamped with the old one (the classic "my own messages are on the
@@ -440,6 +454,7 @@ function paintAvatar(node, name) {
   node.classList.remove("hasGhost");
   if (name !== "admin" && !node.classList.contains("adminAvatar")) node.style.background = avatarBg(name);
   if (isDeletedName(name)) { paintGhost(node); return; }
+  if (isNsfwBotName(name)) { paintNsfwBot(node); return; }
   const url = pfpFor(name);
   if (!url) { node.textContent = senderInitial(name); return; }
   if (url) {
@@ -503,6 +518,7 @@ function renderPfpPreview() {
   } else {
     pfpPreview.classList.remove("hasGhost");
     if (isDeletedName(name)) paintGhost(pfpPreview);
+    else if (isNsfwBotName(name)) paintNsfwBot(pfpPreview);
     else pfpPreview.textContent = senderInitial(name) || "?";
     pfpPreview.style.background = name ? avatarBg(name) : "";
   }
@@ -1152,6 +1168,7 @@ function applyHeader() {
     avatarLetter.style.visibility = url ? "hidden" : "";
     if (url) { avatarLetter.textContent = ""; }
     else if (isDeletedName(peer)) { avatarLetter.textContent = ""; paintGhost(avatarLetter); }
+    else if (isNsfwBotName(peer)) { avatarLetter.textContent = ""; paintNsfwBot(avatarLetter); }
     else { avatarLetter.textContent = senderInitial(peer); }
     onlineSub.textContent = onlineNames.has(peer) ? "online" : "offline";
     iconBtn.classList.add("hide");
@@ -1218,7 +1235,7 @@ function findMsgDomIn(host, id, from, mts) {
   for (const n of [...host.children]) {
     if (!n.dataset) continue;
     if (id && n.dataset.id === id) return n;
-    if (from && mts != null && n.dataset.from === from && n.dataset.ts && Number(n.dataset.ts) === Number(mts)) return n;
+    if (mts != null && n.dataset.ts && Number(n.dataset.ts) === Number(mts) && (!from || n.dataset.from === from || n.dataset.from === "Deleted Account" || from === "Deleted Account")) return n;
   }
   return null;
 }
@@ -2347,6 +2364,7 @@ const UNBAN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" s
 const SAVE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10.5004 11.9998H5.00043M4.91577 12.2913L2.58085 19.266C2.39742 19.8139 2.3057 20.0879 2.37152 20.2566C2.42868 20.4031 2.55144 20.5142 2.70292 20.5565C2.87736 20.6052 3.14083 20.4866 3.66776 20.2495L20.3792 12.7293C20.8936 12.4979 21.1507 12.3822 21.2302 12.2214C21.2993 12.0817 21.2993 11.9179 21.2302 11.7782C21.1507 11.6174 20.8936 11.5017 20.3792 11.2703L3.66193 3.74751C3.13659 3.51111 2.87392 3.39291 2.69966 3.4414C2.54832 3.48351 2.42556 3.59429 2.36821 3.74054C2.30216 3.90893 2.3929 4.18231 2.57437 4.72906L4.91642 11.7853C4.94759 11.8792 4.96317 11.9262 4.96933 11.9742C4.97479 12.0168 4.97473 12.0599 4.96916 12.1025C4.96289 12.1506 4.94718 12.1975 4.91577 12.2913Z" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ADMIN_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="14" height="14"> <defs> <image width="1081" height="1080" id="agBg" href="data:image/png;base64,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"/> </defs> <g id="Background"> <use id="Path 1" href="#agBg" x="-1" y="0"/> <path id="Path 2" fill="#ffffff" d="m698.06 378.95c-2.03 0.6-6.68 3.09-10.33 5.55-3.65 2.46-9.74 8.06-13.53 12.44-3.78 4.39-10.09 12.07-14.02 17.08-3.92 5-11.78 14.97-17.46 22.14-5.68 7.18-17.64 21.89-26.57 32.7-8.93 10.81-17.88 21.77-19.9 24.35-2.02 2.58-18.89 23.94-37.47 47.48-18.59 23.54-36.61 45.79-40.05 49.44-3.43 3.66-11.88 14.28-18.77 23.62-6.89 9.33-14.61 18.79-17.16 21.03-3.72 3.25-5.22 3.76-7.59 2.58-1.62-0.81-20.88-19.08-42.8-40.59-28.82-28.29-41.78-40.01-46.85-42.37-5.51-2.57-9.7-3.27-19.56-3.27-9.42 0-14.19 0.74-19.18 2.99-3.66 1.64-9.55 5.6-13.1 8.8-3.55 3.2-8.37 9.63-10.7 14.3-3.65 7.3-4.24 10.19-4.23 20.66 0.01 9.59 0.74 13.74 3.43 19.56 1.99 4.3 9.18 13.53 17.23 22.13 7.6 8.12 25.82 26.94 40.48 41.83 14.66 14.88 37.62 37.43 51.01 50.09 16.54 15.65 26.72 24.12 31.73 26.42 4.06 1.86 11.69 3.83 16.97 4.37 8.86 0.9 10.42 0.59 20.47-4.05 7.79-3.59 13.03-7.33 18.45-13.15 4.16-4.47 11.88-13.43 17.16-19.92 5.28-6.49 14.24-17.8 19.92-25.14 5.69-7.34 27.93-35.16 49.44-61.82 21.51-26.67 45.75-56.93 53.87-67.26 8.12-10.32 26.76-33.64 41.43-51.81 14.68-18.17 32.85-41.01 40.4-50.75 7.54-9.74 15.29-20.87 17.23-24.72 1.93-3.86 3.92-9.5 4.43-12.55 0.52-3.15-0.11-10.29-1.46-16.6-1.37-6.4-4.18-13.87-6.66-17.71-2.36-3.65-6.85-8.59-9.98-10.98-3.13-2.39-7.85-5.21-10.49-6.27-2.85-1.15-10.34-1.88-18.45-1.81-7.51 0.07-15.31 0.62-17.34 1.21z"/> </g> </svg>';
 const VERIFIED_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="14" height="14"> <g id="Background"> <path id="Path 1" fill="#43a3dc" d="m530.1 0.9c-1.87 0.49-7.85 2.19-13.28 3.79-5.43 1.6-12.87 4.4-16.52 6.22-3.65 1.82-10.29 6.17-14.76 9.67-4.46 3.5-28.7 26.71-53.86 51.59-39.67 39.21-47.03 45.85-55.35 49.86-5.27 2.55-13.57 5.73-18.44 7.07-7.33 2.01-21.13 2.63-79.7 3.61-38.96 0.65-73.83 1.84-77.48 2.65-3.65 0.8-10.29 2.9-14.76 4.67-4.46 1.76-11.1 5.39-14.75 8.06-3.66 2.67-10.65 9.09-15.54 14.25-5.18 5.47-10.81 13.42-13.46 18.99-2.51 5.28-5.4 13.25-6.42 17.71-1.23 5.41-2.22 31.04-2.98 76.75-0.63 37.74-1.85 72.61-2.72 77.48-0.87 4.87-3.03 12.17-4.79 16.23-1.77 4.06-5.24 10.37-7.72 14.02-2.47 3.65-20.5 22.91-40.07 42.8-19.56 19.89-41.51 42.52-48.78 50.3-7.27 7.77-15.34 18.07-17.93 22.87-2.59 4.8-6.08 14.38-7.74 21.28-1.67 6.9-3.04 15.2-3.05 18.45-0.02 3.24 1.3 11.21 2.94 17.71 1.63 6.49 5.23 16.45 8.01 22.13 3.14 6.44 9.34 15.06 16.44 22.88 6.27 6.9 25.49 26.82 42.72 44.27 17.23 17.46 35.06 35.88 39.64 40.96 4.57 5.07 10.41 13.37 12.96 18.45 2.56 5.07 5.61 12.54 6.78 16.6 1.63 5.69 2.39 24.13 3.3 80.43 0.88 54.48 1.69 74.93 3.21 80.43 1.12 4.06 4.97 12.36 8.55 18.45 3.58 6.09 10.54 15.27 15.47 20.4 6.6 6.86 12.08 10.83 20.77 15.03 6.49 3.14 14.46 6.5 17.71 7.47 4.04 1.2 27.26 1.94 73.79 2.35 37.34 0.33 72.53 1.27 78.22 2.09 6.6 0.95 14.72 3.59 22.5 7.33 11.64 5.58 14.37 7.99 61.99 54.73 28.51 27.99 53.59 51.36 58.66 54.65 4.87 3.16 14.17 7.56 20.66 9.77 9.82 3.34 14.17 3.99 25.83 3.86 11-0.13 16.72-1.04 26.56-4.24 6.9-2.25 15.54-6.1 19.19-8.57 3.65-2.46 23.57-21.2 44.27-41.65 20.7-20.44 43.28-42.42 50.18-48.85 6.9-6.42 15.53-13.38 19.19-15.45 3.65-2.07 10.79-5.22 15.86-6.99 5.07-1.78 13.71-3.88 19.19-4.68 5.48-0.79 35.19-1.46 66.04-1.48 31.1-0.01 62-0.75 69.36-1.64 7.94-0.96 17.44-3.3 23.61-5.82 7-2.85 14.14-7.47 22.14-14.33 7.93-6.78 13.88-13.48 18.13-20.37 3.47-5.64 7.7-14.57 9.38-19.84 2.87-8.95 3.15-14.49 4.2-81.91 0.95-60.71 1.53-73.74 3.6-81.17 1.36-4.87 4.08-12.18 6.05-16.24 1.96-4.05 7.07-11.43 11.36-16.39 4.28-4.95 25.84-27.53 47.9-50.18 22.06-22.64 42.82-44.48 46.14-48.54 3.31-4.06 7.92-12.36 10.24-18.45 2.32-6.08 5.07-15.71 6.11-21.4 1.48-8.07 1.52-12.67 0.19-21.03-0.93-5.88-3.38-15.18-5.44-20.66-2.06-5.48-5.94-13.28-8.63-17.34-2.68-4.06-26.41-29.29-52.73-56.08-32.04-32.62-49.38-51.38-52.5-56.82-2.55-4.46-6.15-12.43-7.98-17.71-3.23-9.27-3.38-12.01-4.38-81.17-0.58-39.76-1.73-74.85-2.59-78.95-0.85-4.06-2.92-11.03-4.61-15.5-1.68-4.46-6.71-12.6-11.17-18.08-4.45-5.48-11.59-12.72-15.85-16.09-4.26-3.37-11.9-8.02-16.97-10.33-5.08-2.31-12.05-4.92-15.5-5.79-3.69-0.94-35.78-2.1-77.85-2.82-53.88-0.91-73.58-1.74-79.69-3.32-4.47-1.16-11.77-3.95-16.24-6.22-4.46-2.26-11.1-6.52-14.75-9.46-3.66-2.94-28.06-26.11-54.24-51.48-26.18-25.37-50.08-47.7-53.13-49.62-3.04-1.92-11.18-5.3-18.08-7.5-7.05-2.25-17.06-4.22-22.87-4.51-5.68-0.28-11.87-0.12-13.74 0.36z"/> <path id="Path 2" fill="#ffffff" d="m698.06 378.95c-2.03 0.6-6.68 3.09-10.33 5.55-3.65 2.46-9.74 8.06-13.53 12.44-3.78 4.39-10.09 12.07-14.02 17.08-3.92 5-11.78 14.97-17.46 22.14-5.68 7.18-17.64 21.89-26.57 32.7-8.93 10.81-17.88 21.77-19.9 24.35-2.02 2.58-18.89 23.94-37.47 47.48-18.59 23.54-36.61 45.79-40.05 49.44-3.43 3.66-11.88 14.28-18.77 23.62-6.89 9.33-14.61 18.79-17.16 21.03-3.72 3.25-5.22 3.76-7.59 2.58-1.62-0.81-20.88-19.08-42.8-40.59-28.82-28.29-41.78-40.01-46.85-42.37-5.51-2.57-9.7-3.27-19.56-3.27-9.42 0-14.19 0.74-19.18 2.99-3.66 1.64-9.55 5.6-13.1 8.8-3.55 3.2-8.37 9.63-10.7 14.3-3.65 7.3-4.24 10.19-4.23 20.66 0.01 9.59 0.74 13.74 3.43 19.56 1.99 4.3 9.18 13.53 17.23 22.13 7.6 8.12 25.82 26.94 40.48 41.83 14.66 14.88 37.62 37.43 51.01 50.09 16.54 15.65 26.72 24.12 31.73 26.42 4.06 1.86 11.69 3.83 16.97 4.37 8.86 0.9 10.42 0.59 20.47-4.05 7.79-3.59 13.03-7.33 18.45-13.15 4.16-4.47 11.88-13.43 17.16-19.92 5.28-6.49 14.24-17.8 19.92-25.14 5.69-7.34 27.93-35.16 49.44-61.82 21.51-26.67 45.75-56.93 53.87-67.26 8.12-10.32 26.76-33.64 41.43-51.81 14.68-18.17 32.85-41.01 40.4-50.75 7.54-9.74 15.29-20.87 17.23-24.72 1.93-3.86 3.92-9.5 4.43-12.55 0.52-3.15-0.11-10.29-1.46-16.6-1.37-6.4-4.18-13.87-6.66-17.71-2.36-3.65-6.85-8.59-9.98-10.98-3.13-2.39-7.85-5.21-10.49-6.27-2.85-1.15-10.34-1.88-18.45-1.81-7.51 0.07-15.31 0.62-17.34 1.21z"/> </g> </svg>';
+const BOT_BADGE_SVG = VERIFIED_BADGE_SVG.replace('fill="#43a3dc"', 'fill="#9333ea"');
 
 const VERIFIED_BADGE_WHITE_SVG = (() => {
   const ds = [...VERIFIED_BADGE_SVG.matchAll(/\bd="([^"]+)"/g)].map((m) => m[1].replace(/^m/, "M"));
@@ -2357,6 +2375,7 @@ const NAME_COLORS = ["#e17076", "#faa774", "#a695e7", "#7bc862", "#6ec9cb", "#65
 
 function nameColor(name) {
   name = String(name || "");
+  if (isNsfwBotName(name)) return "#e17076";
   let h = 5381;
   for (let i = 0; i < name.length; i++) h = ((h * 33) ^ name.charCodeAt(i)) >>> 0;
   return NAME_COLORS[h % NAME_COLORS.length];
@@ -2664,18 +2683,30 @@ function applyAuthorOutline(bubble, name) {
   bubble.classList.toggle("adminMsg", name === "admin");
   bubble.classList.toggle("verifiedMsg", !!name && name !== "admin" && verifiedSet.has(name));
 }
+function botBadgeEl() {
+  const b = el("span", "verifiedBadgeWrap botBadgeWrap");
+  b.innerHTML = BOT_BADGE_SVG;
+  b.title = "Automated moderation bot";
+  return b;
+}
 function applyVerifiedToSender(sender) {
   const name = sender.getAttribute("data-vname");
   const existing = sender.querySelector(".verifiedBadgeWrap");
+  const existingBot = sender.querySelector(".botBadgeWrap");
   if (name === "admin") {
-    if (!existing) {
-      if (sender.querySelector(".adminBadgeWrap")) return;
-      sender.appendChild(adminBadgeEl());
-    }
+    if (existing && !existing.classList.contains("adminBadgeWrap")) existing.remove();
+    if (!sender.querySelector(".adminBadgeWrap")) sender.appendChild(adminBadgeEl());
     return;
   }
+  if (isNsfwBotName(name)) {
+    if (existing && !existing.classList.contains("botBadgeWrap")) existing.remove();
+    if (!existingBot) sender.appendChild(botBadgeEl());
+    return;
+  }
+  if (existingBot) existingBot.remove();
   if (verifiedSet.has(name)) {
-    if (!existing) sender.appendChild(verifiedBadgeEl());
+    if (existing && existing.classList.contains("adminBadgeWrap")) existing.remove();
+    if (!sender.querySelector(".verifiedBadgeWrap")) sender.appendChild(verifiedBadgeEl());
   } else if (existing) existing.remove();
 }
 function refreshVerifiedUI() {
@@ -2718,6 +2749,7 @@ function lastMessageFrom() {
 // after our identity becomes known - e.g. when a nickname is entered after
 // history was rendered.
 function wrapIsMine(wrap) {
+  if (wrap && wrap.dataset && isNsfwBotName(wrap.dataset.from)) return false;
   const host = wrap.parentElement;
   const peer = (host && host.dataset && host.dataset.peer) || "";
   if (peer && wrap.dataset.from) return wrap.dataset.from !== peer;
@@ -2772,11 +2804,11 @@ function isAdmin() { return myName === "admin" || !!adminImpersonating; }
 
 // Verified users may delete any message except the admin's or another verified
 // user's (the server enforces the same rule, so this only drives the UI).
-function canModerateTarget(name) { return !!name && name !== "admin" && !verifiedSet.has(name); }
+function canModerateTarget(name) { return !!name && name !== "admin" && !isNsfwBotName(name) && !verifiedSet.has(name); }
 function isExemptFromBan(name) {
   const n = String(name || "").trim();
   if (!n) return true;
-  if (n.toLowerCase() === "admin") return true;
+  if (n.toLowerCase() === "admin" || isNsfwBotName(n)) return true;
   if (verifiedSet.has(n)) return true;
   const low = n.toLowerCase();
   for (const v of verifiedSet) {
@@ -2785,13 +2817,18 @@ function isExemptFromBan(name) {
   return false;
 }
 function canDeleteMsg(m) {
-  if (!m || !m.from) return false;
+  if (!m) return false;
+  if (m.t === "delnote") return isAdmin();
+  if (!m.from) return false;
   if (isMine(m)) return true;
   if (isAdmin()) return true;
   return verifiedSet.has(myName) && canModerateTarget(m.from);
 }
 function nodeDeletable(n) {
-  if (!n || !n.dataset || !n.dataset.from) return false;
+  if (!n || !n.dataset) return false;
+  const m = msgByWrap.get(n);
+  if ((m && m.t === "delnote") || n.querySelector(".delnoteText")) return isAdmin();
+  if (!n.dataset.from) return false;
   if (wrapIsMine(n)) return true;
   if (isAdmin()) return true;
   return verifiedSet.has(myName) && canModerateTarget(n.dataset.from);
@@ -3878,9 +3915,12 @@ let editingMsg = null;
 let editDraftBackup = null;
 
 function replySnippetParts(r) {
+  if (r.t === "delnote") {
+    const lbl = (r.by ? delNoteLabelText(r.by) : String(r.text || "").trim()) || delNoteLabelText(NSFW_BOT_NAME);
+    return { label: lbl, thumb: null, isDelNote: true };
+  }
   if (r.t === "img") return { label: String(r.text || "") || "Photo", thumb: r.url || null };
   if (r.t === "voice") return { label: "Voice message", thumb: null };
-  if (r.t === "delnote") return { label: String(r.text || "") || "Deleted message", thumb: null };
   return { label: String(r.text || "") || "Message", thumb: null };
 }
 
@@ -3892,9 +3932,15 @@ function paintReplyQuoteEl(q, r, accent) {
   name.textContent = r.from || "";
   name.style.color = color;
   if (r.from === "admin") name.appendChild(adminBadgeEl());
+  else if (isNsfwBotName(r.from)) name.appendChild(botBadgeEl());
   const txt = el("div", "rqText");
   const p = replySnippetParts(r);
-  if (p.thumb) {
+  if (p.isDelNote) {
+    txt.classList.add("rqDelnote");
+    txt.innerHTML = DELNOTE_SVG + "<span></span>";
+    const sp = txt.querySelector("span");
+    if (sp) sp.textContent = p.label;
+  } else if (p.thumb) {
     const t = document.createElement("img");
     t.src = p.thumb;
     t.className = "rqImg";
@@ -3918,12 +3964,14 @@ function replyQuoteEl(r, accent) {
 
 function setReplyTo(m) {
   if (editingMsg) cancelEdit();
+  const isDn = m.t === "delnote";
   replyToMsg = {
     id: String(m.id || ""),
     from: String(m.from || ""),
     t: m.t || "chat",
-    text: m.t === "chat" ? String(m.text || "") : (m.t === "img" ? String(m.caption || "") : ""),
-    url: m.url || "",
+    by: isDn ? (m.by || "") : undefined,
+    text: isDn ? delNoteLabelText(m.by) : (m.t === "chat" ? String(m.text || "") : (m.t === "img" ? String(m.caption || "") : "")),
+    url: isDn ? "" : (m.url || ""),
     dur: m.dur || 0,
     size: m.size || 0,
     ts: Number(m.ts) || 0,
@@ -3934,6 +3982,7 @@ function setReplyTo(m) {
   replyNameEl.style.color = rqAccent;
   setAccentVars(replyQuoteBox, rqAccent);
   if (replyToMsg.from === "admin") replyNameEl.appendChild(adminBadgeEl());
+  else if (isNsfwBotName(replyToMsg.from)) replyNameEl.appendChild(botBadgeEl());
   const p = replySnippetParts(replyToMsg);
   replySnippetEl.textContent = p.label;
   composeBar.classList.add("bar-open");
@@ -3995,9 +4044,9 @@ function scrollToMsgId(ref) {
     if (ts && n.dataset.ts) {
       const nTs = Number(n.dataset.ts) || 0;
       const diff = Math.abs(nTs - ts);
-      if (from && n.dataset.from === from && diff === 0) { target = n; bestDiff = 0; }
-      else if (from && n.dataset.from === from && diff <= 2000 && diff < bestDiff) { target = n; bestDiff = diff; }
-      else if (!from && diff <= 1500 && diff < bestDiff) { target = n; bestDiff = diff; }
+      const sameAuthor = !from || n.dataset.from === from || n.dataset.from === "Deleted Account" || from === "Deleted Account";
+      if (sameAuthor && diff === 0) { target = n; bestDiff = 0; }
+      else if (sameAuthor && diff <= 2000 && diff < bestDiff) { target = n; bestDiff = diff; }
     }
   }
   if (!target) return;
@@ -6242,7 +6291,10 @@ function refreshReplyCounts(host) {
       const rts = Number(r.ts) || 0;
       const rfrom = String(r.from || "");
       if (rts) {
-        const pool = rfrom ? (byFrom.get(rfrom) || []) : entries;
+        let pool = rfrom ? (byFrom.get(rfrom) || []) : entries;
+        if (rfrom && rfrom !== "Deleted Account" && byFrom.has("Deleted Account")) {
+          pool = pool.concat(byFrom.get("Deleted Account"));
+        }
         let bestDiff = Infinity;
         for (const cand of pool) {
           if (cand.wrap === e.wrap || !cand.ts) continue;
@@ -6250,6 +6302,12 @@ function refreshReplyCounts(host) {
           if (rfrom && diff === 0) { target = cand.wrap; break; }
           if (rfrom && diff <= 2000 && diff < bestDiff) { target = cand.wrap; bestDiff = diff; }
           else if (!rfrom && diff <= 1500 && diff < bestDiff) { target = cand.wrap; bestDiff = diff; }
+        }
+        if (!target) {
+          for (const cand of entries) {
+            if (cand.wrap === e.wrap || !cand.ts) continue;
+            if (cand.ts === rts) { target = cand.wrap; break; }
+          }
         }
       }
     }
@@ -6317,8 +6375,10 @@ function scheduleReplyCounts() {
 
 function buildDelNote(m) {
   const mine = isMine(m);
+  const msgId = m.id || ("dn-" + (m.ts || Date.now()) + "-" + Math.floor(Math.random() * 1000));
+  const dnMsg = Object.assign({}, m, { id: msgId, t: "delnote" });
   const wrap = el("div", "msg " + (mine ? "out" : "in"));
-  wrap.dataset.id = m.id || "";
+  wrap.dataset.id = msgId;
   if (m.ts) wrap.dataset.ts = m.ts;
   if (m.from) wrap.dataset.from = m.from;
   wrap.dataset.uid = m.uid || "";
@@ -6330,7 +6390,7 @@ function buildDelNote(m) {
   const by = String(m.by || "").slice(0, 64);
   del.innerHTML = DELNOTE_SVG + '<span class="dnLabel"></span>';
   const dnLabel = del.querySelector(".dnLabel");
-  dnLabel.textContent = (by && by !== "admin") ? by + " deleted this message." : "This message was deleted by the admin";
+  dnLabel.textContent = delNoteLabelText(by);
   bubble.appendChild(del);
   if (isAdmin() && m.orig) {
     const box = el("div", "delOrig");
@@ -6350,6 +6410,8 @@ function buildDelNote(m) {
   }
   bubble.appendChild(tsrowEl(m, mine));
   wrap.appendChild(bubble);
+  wireSelection(wrap, bubble, dnMsg);
+  wireReply(wrap, bubble, dnMsg);
   return wrap;
 }
 
@@ -6469,6 +6531,37 @@ function paintGhost(node) {
   node.textContent = "";
   node.classList.add("hasGhost");
   node.insertAdjacentHTML("beforeend", ghostSvg());
+}
+let nsfwBotSeq = 0;
+function nsfwBotSvg() {
+  const id = "nbm" + (++nsfwBotSeq) + Date.now().toString(36);
+  return '<svg class="ghostSvg nsfwBotSvg" viewBox="0 0 100 100" width="48" height="48" aria-hidden="true">' +
+    '<defs><mask id="' + id + '">' +
+      '<rect x="0" y="0" width="100" height="100" fill="#fff"/>' +
+      '<line x1="78.2" y1="21.8" x2="21.8" y2="78.2" stroke="#000" stroke-width="13" stroke-linecap="round"/>' +
+      '<path d="M33.2 51.8 Q38.5 52.6 43.2 51.8 L49.4 59.2" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M42.8 52.2 C43.8 59.5 46.5 67 50.3 74.6" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>' +
+      '<path d="M49.2 53.5 C52.2 58.2 56.8 61.5 62.2 63.2" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>' +
+      '<line x1="65.8" y1="69.8" x2="62.8" y2="74.5" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>' +
+      '<path d="M37.8 27.5 C37.6 35 38.6 43 40.2 49.5" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.42"/>' +
+      '<path d="M47.5 60.5 C51.8 65.5 57.2 69.2 62.5 71" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.52"/>' +
+    '</mask></defs>' +
+    '<g mask="url(#' + id + ')">' +
+      '<path d="M37.8 24 C34 24 32.6 27.5 33 34.8 C33.4 42 34.3 47.8 35.3 52.2 L43 52.2 L49.4 59.2 C48 52.2 45.6 42.5 44 33 C42.9 26.5 41.2 24 37.8 24 Z" fill="#fcfcfc" fill-opacity="0.86"/>' +
+      '<path d="M33.6 51.8 L43 51.8 C43.8 59.5 46.5 67.2 50.2 75 C43 69.2 36.8 60.5 33.6 51.8 Z" fill="#fcfcfc"/>' +
+      '<path d="M42.8 52.2 L49.4 59.2 L49.4 53.2 C52.8 60.5 58.2 66.8 65.6 70.6 L63.6 73.8 C54.5 72.3 46.8 66.8 42.4 58.2 Z" fill="#fcfcfc"/>' +
+      '<path d="M49 52.5 C53.2 56.2 57.8 59.8 62.2 62.8 C57.2 62.2 52.8 59.8 49.4 56.5 Z" fill="#fcfcfc" fill-opacity="0.78"/>' +
+      '<path d="M65.8 70.5 L67.6 71.7 L65.5 74.4 L63.6 73.6 Z" fill="#fcfcfc" fill-opacity="0.65"/>' +
+    '</g>' +
+    '<circle cx="50" cy="50" r="40" fill="none" stroke="#fcfcfc" stroke-width="8.5"/>' +
+    '<line x1="78.2" y1="21.8" x2="21.8" y2="78.2" stroke="#fcfcfc" stroke-width="8.5" stroke-linecap="round"/>' +
+  '</svg>';
+}
+function paintNsfwBot(node) {
+  if (!node) return;
+  node.textContent = "";
+  node.classList.add("hasGhost");
+  node.insertAdjacentHTML("beforeend", nsfwBotSvg());
 }
 function senderIsBanned(from) {
   if (!from) return false;
@@ -6847,7 +6940,7 @@ function handleMessage(m) {
     if (m.t === "img" && (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((m.from || "") + "|" + Number(m.ts)))) {
       removeUploadPlaceholderForHost(roomMessagesEl, m);
       const origSnap = { t: "img", text: "", url: m.url || "", caption: m.caption || "" };
-      const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+      const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
       const effSender = (m.from && bannedNames.has(m.from)) ? "Deleted Account" : (m.from || "");
       if (m.ts && m.from) {
         sbDeleteBy(m.ts, m.from)
@@ -6860,7 +6953,7 @@ function handleMessage(m) {
         from: effSender,
         ts: m.ts,
         orig: origSnap,
-        by: "admin"
+        by: NSFW_BOT_NAME
       };
     }
     // Room traffic keeps rendering into the room, even when a private chat is
@@ -6952,8 +7045,12 @@ function handleMessage(m) {
     const n = findMsgDom(String(m.id || ""), m.from || null, m.mts != null ? Number(m.mts) : null);
     if (n) {
       const wasUnread = unreadCount > 0 && !n.classList.contains("out") && Number(n.dataset.ts) > lastSeenAt;
+      const wasDelNote = !!n.querySelector(".delnoteText");
       if (n.dataset.ts && n.dataset.from) { sbDeleteBy(n.dataset.ts, n.dataset.from); rxKvDrop(n.dataset.from, n.dataset.ts); }
+      if (n.dataset.ts && (wasDelNote || n.dataset.from === "Deleted Account")) sbDeleteDelnoteByTs(n.dataset.ts);
       n.remove();
+      scheduleTailSync();
+      scheduleReplyCounts();
       if (wasUnread) {
         unreadCount = Math.max(0, unreadCount - 1);
         if (!unreadCount) {
@@ -6974,14 +7071,16 @@ function handleMessage(m) {
       const alreadyDn = !!n.querySelector(".dnLabel");
       const ts = n.dataset.ts;
       const from = n.dataset.from;
+      const dnObj = Object.assign({}, m, { t: "delnote", from: m.from || from || "", ts: Number(ts) || Number(m.mts) || 0 });
       if (!alreadyDn) {
         if (ts && from) {
           const dnText = (m.orig || m.by) ? "__deln__" + JSON.stringify({ o: m.orig || null, b: m.by || null }) : null;
           sbDeleteBy(ts, from).then(() => sbInsert({ ts: Number(ts), sender: from, type: "delnote", text: dnText }));
           rxKvDrop(from, ts);
         }
-        n.replaceWith(buildDelNote(Object.assign({}, m, { from: m.from || from || "" })));
+        n.replaceWith(buildDelNote(dnObj));
       }
+      updateQuotesForTarget(dnObj);
     }
     scrollBottom();
     if (isAdmin() && !adminSide.classList.contains("hide")) loadDeletedMessages();
@@ -7115,6 +7214,7 @@ const sbReadyP = (typeof window !== "undefined" && window.__sbConfigReady)
   : Promise.resolve();
 async function sbInsert(row) { try { await sbReadyP; await fetch(SB_URL + "/rest/v1/messages", { method: "POST", headers: SB_H, body: JSON.stringify(row) }); } catch (e) {} }
 async function sbDeleteBy(ts, sender) { try { await sbReadyP; await fetch(SB_URL + "/rest/v1/messages?ts=eq." + encodeURIComponent(ts) + "&sender=eq." + encodeURIComponent(sender), { method: "DELETE", headers: SB_H }); } catch (e) {} }
+async function sbDeleteDelnoteByTs(ts) { try { await sbReadyP; await fetch(SB_URL + "/rest/v1/messages?ts=eq." + encodeURIComponent(ts) + "&type=eq.delnote", { method: "DELETE", headers: SB_H }); } catch (e) {} }
 async function sbPatchText(ts, sender, text) { try { await sbReadyP; await fetch(SB_URL + "/rest/v1/messages?ts=eq." + encodeURIComponent(ts) + "&sender=eq." + encodeURIComponent(sender), { method: "PATCH", headers: SB_H, body: JSON.stringify({ text }) }); } catch (e) {} }
 async function sbSetFlag(ts, sender, flagged) { try { await sbReadyP; await fetch(SB_URL + "/rest/v1/messages?ts=eq." + encodeURIComponent(ts) + "&sender=eq." + encodeURIComponent(sender), { method: "PATCH", headers: SB_H, body: JSON.stringify({ flagged }) }); } catch (e) {} }
 async function sbRenameMyRows(oldName, newName) {
@@ -7333,8 +7433,12 @@ function sbDeleteDom(id) {
     for (const n of [...host.children]) {
       if (n.dataset && n.dataset.id === id) {
         if (n.dataset.from && !wrapIsMine(n) && !isAdmin()) return false;
+        const wasDelNote = !!n.querySelector(".delnoteText");
         if (n.dataset.ts && n.dataset.from) sbDeleteBy(n.dataset.ts, n.dataset.from);
+        if (n.dataset.ts && (wasDelNote || n.dataset.from === "Deleted Account")) sbDeleteDelnoteByTs(n.dataset.ts);
         n.remove();
+        scheduleTailSync();
+        scheduleReplyCounts();
         return true;
       }
     }
@@ -7365,6 +7469,7 @@ function serializeRoomReply(r) {
     id: String(r.id || ""),
     from: String(r.from || "").slice(0, 40),
     t: r.t || "chat",
+    by: r.by ? String(r.by).slice(0, 40) : undefined,
     text: String(r.text || "").slice(0, 500),
     url: String(r.url || "").slice(0, 500),
     dur: Number(r.dur) || 0,
@@ -7385,6 +7490,7 @@ function parseRoomReply(raw) {
           id: String(rp.id || ""),
           from: String(rp.from || ""),
           t: rp.t || "chat",
+          by: rp.by ? String(rp.by) : undefined,
           text: String(rp.text || ""),
           url: String(rp.url || ""),
           dur: Number(rp.dur) || 0,
@@ -7407,25 +7513,22 @@ function parseRoomReply(raw) {
 function isReplyIncomplete(r) {
   if (!r) return false;
   if (!r.from) return true;
-  if (r.t === "img" || r.t === "voice") return false;
+  if (r.t === "img" || r.t === "voice" || r.t === "delnote") return false;
   return !String(r.text || "").trim();
 }
 function applyTargetToReply(r, t) {
   if (!r || !t) return false;
   if (t.t === "delnote") {
-    if (t.orig && typeof t.orig === "object" && isReplyIncomplete(r)) {
-      const o = t.orig;
-      r.from = String(o.from || t.from || r.from || "");
-      r.t = o.t || "chat";
-      r.text = o.t === "img" ? String(o.caption || o.text || "") : String(o.text || "");
-      r.url = String(o.url || "");
-      r.dur = Number(o.dur) || 0;
-      r.size = Number(o.size) || 0;
-      if (t.ts) r.ts = Number(t.ts) || r.ts || 0;
-      if (t.id) r.resolvedId = String(t.id);
-      return true;
-    }
-    return false;
+    r.from = String(t.from || r.from || "");
+    r.t = "delnote";
+    if (t.by) r.by = String(t.by);
+    r.text = delNoteLabelText(t.by || r.by);
+    r.url = "";
+    r.dur = 0;
+    r.size = 0;
+    if (t.ts) r.ts = Number(t.ts) || r.ts || 0;
+    if (t.id) r.resolvedId = String(t.id);
+    return true;
   }
   r.from = String(t.from || r.from || "");
   r.t = t.t || "chat";
@@ -7447,9 +7550,9 @@ function findMsgById(id, from, ts) {
     if (sid && String(mm.id) === sid) return mm;
     if (nts && mm.ts) {
       const diff = Math.abs((Number(mm.ts) || 0) - nts);
-      if (from && mm.from === from && diff === 0) return mm;
-      if (from && mm.from === from && diff <= 2000 && diff < bestDiff) { best = mm; bestDiff = diff; }
-      else if (!from && mm.t !== "delnote" && diff <= 1500 && diff < bestDiff) { best = mm; bestDiff = diff; }
+      const sameAuthor = !from || mm.from === from || mm.from === "Deleted Account" || from === "Deleted Account";
+      if (sameAuthor && diff === 0) return mm;
+      if (sameAuthor && diff <= 2000 && diff < bestDiff) { best = mm; bestDiff = diff; }
     }
   }
   return best;
@@ -7461,7 +7564,7 @@ function findMsgDom(id, from, mts) {
     for (const n of [...host.children]) {
       if (!n.dataset) continue;
       if (id && n.dataset.id === id) return n;
-      if (from && mts != null && (n.dataset.from === from || n.dataset.from === "Deleted Account") && n.dataset.ts && Number(n.dataset.ts) === Number(mts)) return n;
+      if (mts != null && n.dataset.ts && Number(n.dataset.ts) === Number(mts) && (!from || n.dataset.from === from || n.dataset.from === "Deleted Account" || from === "Deleted Account")) return n;
     }
   }
   return null;
@@ -8565,7 +8668,7 @@ capSendBtn.addEventListener("click", async () => {
       sbInsert({ ts: m.ts, sender: senderAtSend, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
         if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((senderAtSend || "") + "|" + Number(m.ts))) {
           const origSnap = { t: "img", text: "", url: safeGifUrl, caption: caption || "" };
-          const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+          const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
           const effSender = (senderAtSend && bannedNames.has(senderAtSend)) ? "Deleted Account" : senderAtSend;
           sbDeleteBy(m.ts, senderAtSend)
             .then(() => sbDeleteBy(m.ts, "Deleted Account"))
@@ -8613,7 +8716,7 @@ capSendBtn.addEventListener("click", async () => {
       sbInsert({ ts: m.ts, sender: senderAtSend, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
         if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((senderAtSend || "") + "|" + Number(m.ts))) {
           const origSnap = { t: "img", text: "", url, caption: caption || "" };
-          const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+          const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
           const effSender = (senderAtSend && bannedNames.has(senderAtSend)) ? "Deleted Account" : senderAtSend;
           sbDeleteBy(m.ts, senderAtSend)
             .then(() => sbDeleteBy(m.ts, "Deleted Account"))
@@ -10036,7 +10139,8 @@ function performDelete(id, forceSilent) {
   const n = [...messagesEl.children].find((c) => c.dataset && c.dataset.id === id);
   if (n && !nodeDeletable(n)) return;
   if (convo.mode === "dm") {
-    if (!n || !wrapIsMine(n)) return;
+    const isDmDelNote = !!(n && n.querySelector(".delnoteText"));
+    if (!n || (!wrapIsMine(n) && !(isAdmin() && isDmDelNote))) return;
     const delTs = Number(n.dataset.ts) || null;
     const delFrom = n.dataset.from || null;
     sbDmMirrorDelete(convo.peer, { ts: delTs, from: delFrom });
@@ -10060,16 +10164,18 @@ function performDelete(id, forceSilent) {
   // The audit archive lives on the server, which may not hold this message at
   // all (old rows exist only in the history store), so ship a snapshot of what
   // is being deleted along with the request.
-  const mm = findMsgById(id);
-  const snap = mm ? { t: mm.t, text: mm.text || "", url: mm.url || "", caption: mm.caption || "", dur: mm.dur || 0, size: mm.size || 0 } : null;
+  const mm = findMsgById(id) || (n ? msgByWrap.get(n) : null);
+  const isDelNote = !!(mm && mm.t === "delnote") || !!(n && n.querySelector(".delnoteText"));
+  const effSilent = forceSilent || isDelNote;
+  const snap = (mm && !isDelNote) ? { t: mm.t, text: mm.text || "", url: mm.url || "", caption: mm.caption || "", dur: mm.dur || 0, size: mm.size || 0 } : null;
   // A moderator deleting someone else's message leaves a note, so the row stays
   // put for the server's delnote broadcast to replace it.
-  const keepForDelNote = !forceSilent && !isOwn && (isAdmin() || verifiedSet.has(myName)) && n && n.dataset.from && socket && socket.readyState === 1;
+  const keepForDelNote = !effSilent && !isOwn && (isAdmin() || verifiedSet.has(myName)) && n && n.dataset.from && socket && socket.readyState === 1;
   if (!keepForDelNote) sbDeleteDom(id);
   if (socket && socket.readyState === 1) {
     socket.send(JSON.stringify({
       t: "del", id, snap,
-      silent: forceSilent ? true : (isOwn ? true : undefined),
+      silent: effSilent ? true : (isOwn ? true : undefined),
       ts: n ? Number(n.dataset.ts) || null : null,
       from: n ? n.dataset.from || null : null,
       uid: n ? n.dataset.uid || null : null
@@ -10146,7 +10252,7 @@ function updateSelBar() {
   const canPin = (isAdmin() || verifiedSet.has(myName)) && !dm && !!_pinSingle && (_pinSingle.t === "chat" || _pinSingle.t === "img");
   const _pb = document.getElementById("actPinBtn");
   if (_pb) _pb.classList.toggle("hide", !canPin);
-  const canDel = dm ? selAll.every((x) => isMine(x)) : (admin || selAll.every((x) => isMine(x)) || (verifiedSet.has(myName) && selAll.every(canDeleteMsg)));
+  const canDel = dm ? selAll.every((x) => isMine(x) || (admin && x.t === "delnote")) : (admin || selAll.every((x) => isMine(x)) || (verifiedSet.has(myName) && selAll.every(canDeleteMsg)));
   actDelBtn.classList.toggle("hide", !canDel);
   const selList = [...selItems.values()];
   const single = selList.length === 1 ? selList[0] : null;
@@ -11167,7 +11273,7 @@ function wireSelection(wrap, bubble, m) {
     // A quick tap: react to it (or toggle selection while selecting). Long
     // presses and swipes never reach here with fired/moved clear.
     if (selectionMode) { if (!fired) toggleSelect(wrap, m); }
-    else if (!fired && !moved) openReactionBar(wrap, m);
+    else if (!fired && !moved && m.t !== "delnote") openReactionBar(wrap, m);
     fired = false;
   });
 }
@@ -11205,20 +11311,23 @@ actEditBtn.addEventListener("click", () => {
 });
 actDelBtn.addEventListener("click", () => {
   const dm = convo.mode === "dm";
-  const msgs = selectedMsgs().filter((m) => (dm ? isMine(m) : canDeleteMsg(m)));
+  const msgs = selectedMsgs().filter((m) => (dm ? (isMine(m) || (isAdmin() && m.t === "delnote")) : canDeleteMsg(m)));
   if (!msgs.length) { toast(dm ? "You can only unsend your own messages" : "You can only delete your own messages"); return; }
   pendingDelIds = msgs.map((x) => x.id).filter(Boolean);
   const single = msgs.length === 1;
   const isOwn = single && isMine(msgs[0]);
-  const anyOther = msgs.some((x) => !isMine(x));
-  delSilentBtn.classList.toggle("hide", !isAdmin() || !anyOther || dm);
+  const allDelNotes = msgs.every((x) => x.t === "delnote");
+  const anyOther = msgs.some((x) => !isMine(x) && x.t !== "delnote");
+  delSilentBtn.classList.toggle("hide", !isAdmin() || !anyOther || dm || allDelNotes);
   delDesc.textContent = dm
     ? (single ? "This message will be unsent for both of you." : msgs.length + " messages will be unsent for both of you.")
-    : single
-      ? (isOwn ? "This message will be deleted for everyone in the chat."
-        : isAdmin() ? "Delete this message for everyone. With a label, a note is left; without a trace it vanishes."
-          : "Delete this message for everyone. A note naming you will be left.")
-      : msgs.length + " messages will be deleted for everyone.";
+    : allDelNotes
+      ? (single ? "This deleted message label will be permanently removed from the chat." : msgs.length + " deleted message labels will be permanently removed from the chat.")
+      : single
+        ? (isOwn ? "This message will be deleted for everyone in the chat."
+          : isAdmin() ? "Delete this message for everyone. With a label, a note is left; without a trace it vanishes."
+            : "Delete this message for everyone. A note naming you will be left.")
+        : msgs.length + " messages will be deleted for everyone.";
   delModal.classList.remove("hide");
 });
 actVerBtn.addEventListener("click", () => {
@@ -11918,7 +12027,14 @@ function syncProfilePage() {
       profAvatar.dataset.k = key;
       profAvatar.textContent = "";
       profAvatar.style.background = "";
-      if (url) {
+      profAvatar.classList.remove("hasGhost");
+      if (!roomMode && isDeletedName(name)) {
+        profAvatar.style.background = avatarBg(name);
+        paintGhost(profAvatar);
+      } else if (!roomMode && isNsfwBotName(name)) {
+        profAvatar.style.background = avatarBg(name);
+        paintNsfwBot(profAvatar);
+      } else if (url) {
         const img = document.createElement("img");
         img.className = "avImg";
         img.alt = displayName;
@@ -11939,11 +12055,12 @@ function syncProfilePage() {
 
   // Badge
   if (profBadgeEl) {
-    const btype = roomMode ? "" : (name === "admin" ? "admin" : (name && verifiedSet.has(name) ? "verified" : ""));
+    const btype = roomMode ? "" : (name === "admin" ? "admin" : (isNsfwBotName(name) ? "bot" : (name && verifiedSet.has(name) ? "verified" : "")));
     if (profBadgeEl.dataset.b !== btype) {
       profBadgeEl.dataset.b = btype;
       profBadgeEl.textContent = "";
       if (btype === "admin") profBadgeEl.appendChild(adminBadgeEl());
+      else if (btype === "bot") profBadgeEl.appendChild(botBadgeEl());
       else if (btype === "verified") profBadgeEl.appendChild(verifiedBadgeEl());
     }
   }
@@ -11962,19 +12079,22 @@ function syncProfilePage() {
     }
     if (profRoleVal) profRoleVal.textContent = "Public group chat";
   } else {
-    const isOnline = !!name && (own ? (!!socket && socket.readyState === 1 && !!myName) : onlineNames.has(name));
-    const isBanned = !!name && bannedNames.has(name);
+    const isBot = isNsfwBotName(name);
+    const isOnline = isBot || (!!name && (own ? (!!socket && socket.readyState === 1 && !!myName) : onlineNames.has(name)));
+    const isBanned = !isBot && !!name && bannedNames.has(name);
     if (profOnlineDot) profOnlineDot.classList.toggle("hide", own || !isOnline || isBanned);
     if (profStatusEl) {
-      if (isBanned) profStatusEl.textContent = "Account banned";
+      if (isBot) profStatusEl.textContent = "Automated moderation bot · Always active";
+      else if (isBanned) profStatusEl.textContent = "Account banned";
       else if (isOnline) profStatusEl.textContent = "online";
       else if (own && !myName) profStatusEl.textContent = "Tap Edit to create your profile";
       else profStatusEl.textContent = "last seen recently";
     }
     if (bioLbl) bioLbl.textContent = "Bio";
+    const effBio = isBot ? "Automatically detects and removes NSFW media and bans offending accounts." : meta.bio;
     if (profBioVal) {
-      if (meta.bio) {
-        profBioVal.textContent = meta.bio;
+      if (effBio) {
+        profBioVal.textContent = effBio;
         profBioVal.classList.remove("empty");
       } else {
         profBioVal.textContent = own ? "Add a few words about yourself" : "No bio added yet";
@@ -11982,10 +12102,11 @@ function syncProfilePage() {
       }
     }
     if (profBioRow) {
-      profBioRow.classList.toggle("hide", !own && !meta.bio);
+      profBioRow.classList.toggle("hide", !own && !effBio);
     }
     if (profRoleVal) {
-      if (isBanned) profRoleVal.textContent = "Banned account";
+      if (isBot) profRoleVal.textContent = "System Moderation Bot";
+      else if (isBanned) profRoleVal.textContent = "Banned account";
       else if (name === "admin") profRoleVal.textContent = "Administrator";
       else if (name && verifiedSet.has(name)) profRoleVal.textContent = "Verified member";
       else profRoleVal.textContent = name ? "Community member" : "Guest";
@@ -12064,7 +12185,13 @@ function renderProfileContentTab() {
       btn.className = "profListItem";
       const av = el("div", "profMemberAv");
       const url = pfpFor(m.name);
-      if (url) {
+      if (isDeletedName(m.name)) {
+        av.style.background = avatarBg(m.name);
+        paintGhost(av);
+      } else if (isNsfwBotName(m.name)) {
+        av.style.background = avatarBg(m.name);
+        paintNsfwBot(av);
+      } else if (url) {
         const im = document.createElement("img");
         im.className = "avImg";
         im.alt = m.name;
@@ -12086,6 +12213,7 @@ function renderProfileContentTab() {
       const nw = el("span", "profMemberNameWrap");
       nw.appendChild(el("span", "profListTitle", m.name));
       if (m.name === "admin") nw.appendChild(adminBadgeEl());
+      else if (isNsfwBotName(m.name)) nw.appendChild(botBadgeEl());
       else if (verifiedSet.has(m.name)) nw.appendChild(verifiedBadgeEl());
       top.appendChild(nw);
       top.appendChild(el("div", "profListDate", m.online ? "online" : "recent"));
@@ -12855,6 +12983,7 @@ function buildSearchResultRow(item, idx, qLower) {
   appendHighlightedText(senderEl, item.from || "Unknown", qLower, false);
   senderWrap.appendChild(senderEl);
   if (item.from === "admin") senderWrap.appendChild(adminBadgeEl());
+  else if (item.from && isNsfwBotName(item.from)) senderWrap.appendChild(botBadgeEl());
   else if (item.from && verifiedSet.has(item.from)) senderWrap.appendChild(verifiedBadgeEl());
   top.appendChild(senderWrap);
 
@@ -13819,6 +13948,68 @@ function banNsfwOffender(targetName) {
   }
 }
 
+function sendNsfwBlockerBotReply({ id, ts, from }) {
+  const sender = String(from || "").trim();
+  const numTs = Number(ts) || Date.now();
+  const strId = id ? String(id) : "";
+  const dedupKey = strId || (sender + "|" + numTs);
+  if (!sender || _nsfwBotNotifiedKeys.has(dedupKey)) return;
+  _nsfwBotNotifiedKeys.add(dedupKey);
+
+  const exempt = isExemptFromBan(sender);
+  const quotedAuthor = exempt ? sender : "Deleted Account";
+  const delLabel = delNoteLabelText(NSFW_BOT_NAME);
+  const botReplyTo = {
+    id: strId,
+    from: quotedAuthor,
+    t: "delnote",
+    by: NSFW_BOT_NAME,
+    text: delLabel,
+    url: "",
+    dur: 0,
+    size: 0,
+    ts: numTs
+  };
+  const botText = exempt
+    ? "@" + sender + ", your message was deleted by the NSFW Blocker Bot for NSFW content."
+    : "@" + sender + ", you have been banned from the chat for posting NSFW content.";
+  const botTs = numTs + 1;
+  const botId = "nsfw-bot-" + numTs;
+  const botMsg = {
+    t: "chat",
+    id: botId,
+    from: NSFW_BOT_NAME,
+    text: botText,
+    replyTo: botReplyTo,
+    ts: botTs
+  };
+
+  handleMessage(botMsg);
+
+  const isMyPost = !!(sender && myName && sender === myName);
+  if (isMyPost || isAdmin() || verifiedSet.has(myName)) {
+    sbDeleteBy(botTs, NSFW_BOT_NAME)
+      .then(() => sbInsert({
+        ts: botTs,
+        sender: NSFW_BOT_NAME,
+        type: "chat",
+        text: botText,
+        reply_to: serializeRoomReply(botReplyTo)
+      }));
+    if (isSocketReadyToSend()) {
+      socket.send(JSON.stringify({
+        t: "chat",
+        asBot: true,
+        from: NSFW_BOT_NAME,
+        id: botId,
+        text: botText,
+        replyTo: botReplyTo,
+        ts: botTs
+      }));
+    }
+  }
+}
+
 function purgeNsfwMessageEverywhere(info) {
   const { mode, peer, id, ts, from, url, caption } = info || {};
   const sender = from || myName;
@@ -13826,7 +14017,7 @@ function purgeNsfwMessageEverywhere(info) {
   const strId = id ? String(id) : "";
   const isMyPost = !!(sender && myName && sender === myName);
   const origSnap = { t: "img", text: "", url: String(url || ""), caption: String(caption || "") };
-  const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+  const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
 
   if (strId) _nsfwPurgedKeys.add(strId);
   if (sender && numTs != null) _nsfwPurgedKeys.add(sender + "|" + numTs);
@@ -13843,13 +14034,15 @@ function purgeNsfwMessageEverywhere(info) {
     for (const h of hosts) {
       const n = findMsgDomIn(h, strId, sender, numTs);
       if (n && !n.querySelector(".dnLabel")) {
+        const effFromDm = bannedNames.has(sender) ? "Deleted Account" : sender;
         n.replaceWith(buildDelNote({
           id: strId,
           ts: numTs,
-          from: bannedNames.has(sender) ? "Deleted Account" : sender,
+          from: effFromDm,
           orig: origSnap,
-          by: "admin"
+          by: NSFW_BOT_NAME
         }));
+        updateQuotesForTarget({ id: strId, from: effFromDm, ts: numTs, t: "delnote", by: NSFW_BOT_NAME });
         if (convo.mode === "dm" && convo.peer === peer) updateBubbleTails();
       }
     }
@@ -13877,23 +14070,26 @@ function purgeNsfwMessageEverywhere(info) {
   const tryReplaceRoomWithDelNote = () => {
     const n = findMsgDom(strId, sender, numTs);
     if (n) {
+      const nodeTs = Number(n.dataset.ts) || numTs;
+      const nodeFrom = n.dataset.from || sender;
+      const effFrom = (nodeFrom && bannedNames.has(nodeFrom)) ? "Deleted Account" : nodeFrom;
+      const dnObj = {
+        id: strId || n.dataset.id || "",
+        ts: nodeTs,
+        from: effFrom,
+        orig: origSnap,
+        by: NSFW_BOT_NAME,
+        t: "delnote"
+      };
       if (!n.querySelector(".dnLabel")) {
-        const nodeTs = Number(n.dataset.ts) || numTs;
-        const nodeFrom = n.dataset.from || sender;
         if (nodeTs && nodeFrom) {
           rxKvDrop(nodeFrom, nodeTs);
         }
-        const effFrom = (nodeFrom && bannedNames.has(nodeFrom)) ? "Deleted Account" : nodeFrom;
-        n.replaceWith(buildDelNote({
-          id: strId || n.dataset.id || "",
-          ts: nodeTs,
-          from: effFrom,
-          orig: origSnap,
-          by: "admin"
-        }));
+        n.replaceWith(buildDelNote(dnObj));
         updateBubbleTails();
         refreshListView();
       }
+      updateQuotesForTarget(dnObj);
       return true;
     }
     return false;
@@ -13923,7 +14119,7 @@ function purgeNsfwMessageEverywhere(info) {
         id: strId,
         snap: origSnap,
         silent: false,
-        by: "admin",
+        by: NSFW_BOT_NAME,
         ts: numTs,
         from: sender
       }));
@@ -13935,7 +14131,10 @@ function purgeNsfwMessageEverywhere(info) {
   setTimeout(broadcastDelNote, 380);
 
   if (sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
-    setTimeout(() => banNsfwOffender(sender), 120);
+    setTimeout(() => {
+      banNsfwOffender(sender);
+      sendNsfwBlockerBotReply({ id: strId, ts: numTs, from: sender });
+    }, 120);
   }
 }
 
@@ -13953,13 +14152,16 @@ function nsfwModerateMessage(info) {
         ? findMsgDomIn(convo.mode === "dm" && convo.peer === info.peer ? dmMessagesEl : dmDom.get(info.peer), String(info.id || ""), sender, info.ts)
         : findMsgDom(String(info.id || ""), sender, info.ts);
       if (n && !n.querySelector(".dnLabel")) {
-        n.replaceWith(buildDelNote({
+        const dnObj = {
           id: String(info.id || ""),
           ts: Number(info.ts) || null,
           from: sender,
           orig: { t: "img", text: "", url: String(info.url || ""), caption: String(info.caption || "") },
-          by: "admin"
-        }));
+          by: NSFW_BOT_NAME,
+          t: "delnote"
+        };
+        n.replaceWith(buildDelNote(dnObj));
+        updateQuotesForTarget(dnObj);
       }
     }
   }).catch(() => {});

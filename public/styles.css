@@ -997,6 +997,14 @@ body.dark #pinnedBar #pinUnpinBtn:hover { background: rgba(255, 255, 255, 0.09);
   font-size: 14px;
 }
 .delnoteText svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
+.rqText.rqDelnote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #8a929c;
+  font-style: italic;
+}
+.rqText.rqDelnote svg { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.85; }
 .delOrig { margin-top: 6px; padding: 8px 10px; border: 1px dashed #c3cad2; border-radius: 8px; background: rgba(127,143,158,0.08); }
 .delOrigText { font-size: 14px; color: #5b6570; white-space: pre-wrap; word-break: break-word; }
 .delOrigImg { max-width: 200px; max-height: 200px; border-radius: 8px; display: block; margin-bottom: 6px; opacity: 0.75; }
@@ -2429,6 +2437,17 @@ body.dark .rxBarBtn.rxPlus::before { background: rgba(255, 255, 255, 0.12); }
   text-transform: uppercase;
   user-select: none;
 }
+.botBadgeWrap {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 3px;
+  flex-shrink: 0;
+}
+.botBadgeWrap svg {
+  display: block;
+}
+body.dark .rqText.rqDelnote { color: #9aa0a8; }
 .cardBtns { display: flex; justify-content: flex-end; gap: 4px; margin-top: 16px; }
 .cardBtns button {
   background: none;
