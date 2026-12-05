@@ -1077,7 +1077,7 @@ SupaSocket.prototype.rpc.getTitle = function () {
 };
 SupaSocket.prototype.rpc.setTitle = function (data) {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   var t = String(data || "").trim().slice(0, 60);
   if (!t) return Promise.resolve("invalid");
   return metaSet("title", t).then(function () { self._broad({ t: "title", title: t, ts: Date.now() }); return "ok"; });
@@ -1087,7 +1087,7 @@ SupaSocket.prototype.rpc.getIcon = function () {
 };
 SupaSocket.prototype.rpc.setIcon = function (data) {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   var u = String(data || "").trim().slice(0, 500);
   if (u && u.indexOf("https://") !== 0) return Promise.resolve("invalid");
   return metaSet("icon", u).then(function () { self._broad({ t: "icon", url: u, ts: Date.now() }); return "ok"; });
@@ -1121,7 +1121,7 @@ SupaSocket.prototype.rpc.removePfp = function (data) {
     if (d && d.name) target = String(d.name).trim().slice(0, 20);
   }
   if (!target) return Promise.resolve("invalid");
-  if (target !== self._myName && self._myName !== ADMIN_NAME) return Promise.resolve("forbidden");
+  if (target !== self._myName && self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("forbidden");
   return metaGet("pfps", {}).then(function (p) {
     p = (p && typeof p === "object") ? p : {};
     delete p[target];
@@ -1404,7 +1404,7 @@ SupaSocket.prototype.rpc.returnToAdmin = function () {
 };
 SupaSocket.prototype.rpc.clearAll = function () {
   var self = this;
-  if (self._myName !== ADMIN_NAME) return Promise.resolve("admin only");
+  if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
   try { rest("messages?type=not.like.dm.*", "DELETE").catch(function () {}); } catch (e) {}
   self._broad({ t: "clear", ts: Date.now() });
   return Promise.resolve("ok");
@@ -1768,7 +1768,7 @@ SupaSocket.prototype.rpc.pinMessage = function (data) {
   var self = this;
   return metaGet("verified", []).then(function (v) {
     var verified = Array.isArray(v) ? v : [];
-    if (self._myName !== ADMIN_NAME && verified.indexOf(self._myName) === -1) return "admin only";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
     var d = {};
     try { d = JSON.parse(data); } catch (e) {}
     var pin = { id: String(d.id || "").slice(0, 64), from: String(d.from || "").slice(0, 20), ts: d.ts != null ? Number(d.ts) : Date.now(), text: String(d.text || "").slice(0, 300), url: String(d.url || "").slice(0, 500), by: self._myName, at: Date.now() };
@@ -1780,7 +1780,7 @@ SupaSocket.prototype.rpc.unpinMessage = function () {
   var self = this;
   return metaGet("verified", []).then(function (v) {
     var verified = Array.isArray(v) ? v : [];
-    if (self._myName !== ADMIN_NAME && verified.indexOf(self._myName) === -1) return "admin only";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
     return metaSet("pinned", null).then(function () { self._broad({ t: "unpin", by: self._myName, ts: Date.now() }); return "ok"; });
   });
 };

@@ -8,6 +8,15 @@ let lastTypingSent = 0;
 // layout/list pass runs during module evaluation, and a `const` further down
 // would still be in its temporal dead zone at that point.
 const verifiedSet = new Set();
+let adminImpersonating = false;
+const NSFW_TF_CDN = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js";
+const NSFW_MODEL_JS_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/models/mobilenet_v2/model.min.js";
+const NSFW_SHARD_JS_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/models/mobilenet_v2/group1-shard1of1.min.js";
+const NSFW_LIB_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/browser/nsfwjs.min.js";
+let _nsfwModelPromise = null;
+let _nsfwUrlCache = new Map();
+let _nsfwInFlight = new Map();
+const _nsfwPurgedKeys = new Set();
 function lsGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function lsSet(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
 function hasEmoji(s) {
@@ -247,11 +256,31 @@ const onlineCloseBtn = document.getElementById("onlineCloseBtn");
 let onlineTimer = null;
 
 let currentIconUrl = "";
+function paintRoomListAvatars() {
+  const nodes = document.querySelectorAll(".pAvatar.roomAv");
+  for (const av of nodes) {
+    av.textContent = "";
+    if (currentIconUrl) {
+      const img = el("img", "avImg");
+      img.src = currentIconUrl;
+      img.alt = roomTitleText || "Chat Room";
+      img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", () => {
+        img.remove();
+        av.innerHTML = ROOM_BOOKMARK_SVG;
+      }, { once: true });
+      av.appendChild(img);
+    } else if (typeof ROOM_BOOKMARK_SVG !== "undefined") {
+      av.innerHTML = ROOM_BOOKMARK_SVG;
+    }
+  }
+}
 function applyIcon(url) {
   currentIconUrl = url || "";
   if (currentIconUrl && typeof nsfwModerateGroupIcon === "function") {
     nsfwModerateGroupIcon(currentIconUrl);
   }
+  paintRoomListAvatars();
   if (typeof syncProfilePage === "function") syncProfilePage();
   if (convo.mode !== "room") return;
   avatar.style.background = "";
@@ -260,19 +289,21 @@ function applyIcon(url) {
   avatar.style.backgroundPosition = currentIconUrl ? "center" : "";
   avatar.style.backgroundRepeat = currentIconUrl ? "no-repeat" : "";
   avatar.style.color = currentIconUrl ? "transparent" : "";
+  if (avatarLetter) avatarLetter.style.visibility = currentIconUrl ? "hidden" : "";
   avatar.classList.toggle("hasPfp", !!currentIconUrl);
 }
 avatar.addEventListener("click", (e) => {
   if (e.target.closest("#iconBtn")) return;
-  if (typeof openProfilePage === "function") {
-    e.stopPropagation();
-    if (convo.mode === "dm" && convo.peer) openProfilePage(convo.peer);
-    else openProfilePage("__room__");
+  e.stopPropagation();
+  const profileName = convo.mode === "dm" ? (convo.peer || "") : "__room__";
+  const url = convo.mode === "dm" ? pfpFor(convo.peer) : currentIconUrl;
+  if (url) {
+    openLightbox(url, { profileName });
     return;
   }
-  const url = convo.mode === "dm" ? pfpFor(convo.peer) : currentIconUrl;
-  if (!url) return;
-  openLightbox(url);
+  if (typeof openProfilePage === "function" && profileName) {
+    openProfilePage(profileName);
+  }
 });
 const topbarHeaderEl = document.getElementById("topbar");
 if (topbarHeaderEl) {
@@ -1118,6 +1149,7 @@ function applyHeader() {
     avatar.style.color = url ? "transparent" : "";
     avatar.classList.toggle("hasPfp", !!url);
     avatarLetter.classList.remove("hasGhost");
+    avatarLetter.style.visibility = url ? "hidden" : "";
     if (url) { avatarLetter.textContent = ""; }
     else if (isDeletedName(peer)) { avatarLetter.textContent = ""; paintGhost(avatarLetter); }
     else { avatarLetter.textContent = senderInitial(peer); }
@@ -1126,9 +1158,10 @@ function applyHeader() {
     titleEditBtn.classList.add("hide");
   } else {
     avatar.style.background = "";
+    avatarLetter.classList.remove("hasGhost");
+    avatarLetter.textContent = (roomTitleText.trim().charAt(0) || "C").toUpperCase();
     applyIcon(currentIconUrl);
     chatTitle.textContent = roomTitleText;
-    avatarLetter.textContent = (roomTitleText.trim().charAt(0) || "C").toUpperCase();
     showOnlineStatus();
     if (isAdmin()) {
       iconBtn.classList.remove("hide");
@@ -2735,7 +2768,6 @@ let pendingDelIds = [];
 const uploadPlaceholders = [];
 const bannedNames = new Set();
 
-var adminImpersonating = false;
 function isAdmin() { return myName === "admin" || !!adminImpersonating; }
 
 // Verified users may delete any message except the admin's or another verified
@@ -3723,15 +3755,21 @@ async function loadPinned() {
 }
 async function renderOnlineList() {
   try {
+    if (!socket || !socket.rpc || !socket.rpc.getOnline) {
+      onlineBody.textContent = "Connecting…";
+      return;
+    }
     const r = await socket.rpc.getOnline("");
     let list;
     try { list = JSON.parse(r); } catch (e) { list = null; }
     if (!list || !list.length) {
+      onlineNames = new Set();
       onlineTitle.textContent = "0 online";
       onlineBody.textContent = "No one is online";
       return;
     }
-    const online = list.filter((u) => u.online !== 0);
+    const online = list.filter((u) => u && u.online !== 0);
+    onlineNames = new Set(online.map((u) => String(u.name || "")).filter(Boolean));
     const offline = list.length - online.length;
     onlineTitle.textContent = (online.length === 1 ? "1 online" : online.length + " online") + (offline ? " · " + offline + " offline" : "");
     onlineBody.textContent = "";
@@ -3741,6 +3779,17 @@ async function renderOnlineList() {
       const av = el("div", "olAvatar");
       if (name === "admin") av.classList.add("adminAvatar");
       paintAvatar(av, name);
+      av.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const url = pfpFor(name);
+        if (url) {
+          openLightbox(url, { profileName: name });
+        } else if (typeof openProfilePage === "function") {
+          onlineModal.classList.add("hide");
+          clearInterval(onlineTimer);
+          openProfilePage(name);
+        }
+      });
       row.appendChild(av);
       const left = el("div", "olMain");
       const top = el("div", "olTop");
@@ -3755,11 +3804,15 @@ async function renderOnlineList() {
       }
       left.appendChild(top);
       row.appendChild(left);
-      // Tapping someone here is a shortcut into a private chat with them.
+      // Tapping someone here opens a private chat (or their profile if tapping yourself / DM disabled).
       row.addEventListener("click", () => {
         onlineModal.classList.add("hide");
         clearInterval(onlineTimer);
-        openDm(name);
+        if (name === myName || !canDm(name)) {
+          if (typeof openProfilePage === "function") openProfilePage(name);
+        } else {
+          openDm(name);
+        }
       });
       onlineBody.appendChild(row);
     }
@@ -3780,6 +3833,12 @@ onlineCloseBtn.addEventListener("click", () => {
   onlineModal.classList.add("hide");
   clearInterval(onlineTimer);
 });
+onlineModal.addEventListener("click", (e) => {
+  if (e.target === onlineModal) {
+    onlineModal.classList.add("hide");
+    clearInterval(onlineTimer);
+  }
+});
 let onlineClickable = false;
 function ensureOnlineClickable() {
   if (onlineClickable) return;
@@ -3789,8 +3848,6 @@ function ensureOnlineClickable() {
     e.stopPropagation();
     if (convo.mode === "dm" && convo.peer && typeof openProfilePage === "function") {
       openProfilePage(convo.peer);
-    } else if (convo.mode === "room" && typeof openProfilePage === "function") {
-      openProfilePage("__room__", { tab: "members" });
     } else {
       openOnlineList();
     }
@@ -6770,6 +6827,11 @@ function handleMessage(m) {
       return;
     }
     if (alreadyRendered(roomMessagesEl, m)) return;
+    if (m.t === "img" && (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((m.from || "") + "|" + Number(m.ts)))) {
+      removeUploadPlaceholderForHost(roomMessagesEl, m);
+      if (m.ts && m.from) sbDeleteBy(m.ts, m.from);
+      return;
+    }
     // Room traffic keeps rendering into the room, even when a private chat is
     // covering it - the room's DOM is never left stale, and its own unread
     // machinery only runs while it is the one on screen.
@@ -6783,7 +6845,7 @@ function handleMessage(m) {
     }
     const wrap = atRoom ? addMessageDom(m) : withMsgHost(roomMessagesEl, () => addMessageDom(m));
     if (m.t !== "system" && wrap) translateRealtimeMessage(m, wrap);
-    if (!mine && m.t === "img" && m.url && typeof nsfwModerateMessage === "function") {
+    if (m.t === "img" && m.url && typeof nsfwModerateMessage === "function") {
       nsfwModerateMessage({ mode: "room", peer: "", id: m.id, ts: m.ts, from: m.from, url: m.url, blob: null });
     }
     if (m.t !== "system" && m.from && !mine && atRoom) playNotify();
@@ -8467,7 +8529,11 @@ capSendBtn.addEventListener("click", async () => {
       dmSendTo(targetPeer, { id: m.id, sub: "img", url: safeGifUrl, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
     } else {
       socket.send(JSON.stringify(m));
-      sbInsert({ ts: m.ts, sender: myName, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) });
+      sbInsert({ ts: m.ts, sender: myName, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
+        if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((myName || "") + "|" + Number(m.ts))) {
+          sbDeleteBy(m.ts, myName);
+        }
+      });
     }
     if (typeof nsfwModerateMessage === "function") {
       nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: myName, url: safeGifUrl, blob: null });
@@ -8505,7 +8571,11 @@ capSendBtn.addEventListener("click", async () => {
       }
     } else {
       socket.send(JSON.stringify(m));
-      sbInsert({ ts: m.ts, sender: myName, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) });
+      sbInsert({ ts: m.ts, sender: myName, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
+        if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((myName || "") + "|" + Number(m.ts))) {
+          sbDeleteBy(m.ts, myName);
+        }
+      });
     }
     if (typeof nsfwModerateMessage === "function") {
       nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: myName, url, blob });
@@ -11836,7 +11906,7 @@ function syncProfilePage() {
 
   // Status & role
   if (roomMode) {
-    const onCount = onlineNames ? onlineNames.size : 0;
+    const onCount = onlineCount || (onlineNames ? onlineNames.size : 0);
     if (profOnlineDot) profOnlineDot.classList.add("hide");
     if (profStatusEl) profStatusEl.textContent = onCount + " online · Public group";
     const pinnedTxt = (pinnedMsg && (pinnedMsg.text || pinnedMsg.caption)) ? String(pinnedMsg.text || pinnedMsg.caption).trim() : "";
@@ -12130,8 +12200,22 @@ async function loadProfileContent(name) {
       ? (SB_URL + "/rest/v1/messages?select=id,ts,sender,type,text,url,dur&" + SB_ROOM_ONLY + "&order=ts.desc&limit=300")
       : (SB_URL + "/rest/v1/messages?select=id,ts,sender,type,text,url,dur&" + SB_ROOM_ONLY +
          "&sender=eq." + encodeURIComponent(target) + "&order=ts.desc&limit=250");
-    const rows = await sbFetchRows(q);
+    const [rows, rawOnline] = await Promise.all([
+      sbFetchRows(q),
+      (roomMode && socket && socket.rpc && socket.rpc.getOnline)
+        ? socket.rpc.getOnline("").catch(() => null)
+        : Promise.resolve(null)
+    ]);
     if (reqId !== profileContentReqId) return;
+    if (roomMode && rawOnline) {
+      try {
+        const parsedOnline = JSON.parse(rawOnline);
+        if (Array.isArray(parsedOnline)) {
+          onlineNames = new Set(parsedOnline.filter((u) => u && u.online !== 0).map((u) => String(u.name || "")).filter(Boolean));
+          if (typeof syncProfilePage === "function") syncProfilePage();
+        }
+      } catch (e) {}
+    }
     const media = [];
     const voice = [];
     const links = [];
@@ -12300,8 +12384,14 @@ if (profScroll) {
 if (profAvatar) {
   const onProfAvTap = () => {
     const img = profAvatar.querySelector("img.avImg");
-    if (img && img.src) {
-      openLightbox(img.src);
+    const fallbackUrl = isProfileRoomTarget(profileTarget) ? currentIconUrl : pfpFor(profileTarget);
+    const url = (img && img.src) ? img.src : fallbackUrl;
+    if (url) {
+      openLightbox(url, {
+        title: isProfileRoomTarget(profileTarget)
+          ? (roomTitleText || "Chat Room")
+          : (isProfileOwnTarget(profileTarget) ? (myName || savedNick || "Profile") : profileTarget)
+      });
     } else if (isProfileRoomTarget(profileTarget) && isAdmin() && iconBtn) {
       iconBtn.click();
     } else if (isProfileOwnTarget(profileTarget) && myName && profPhotoInput && !profilePhotoBusy) {
@@ -13469,60 +13559,68 @@ document.addEventListener("keydown", (e) => {
    zero pre-send delay. Verification runs concurrently in the background using
    the free, unlimited, open-source NSFWJS classifier (MobileNetV2) and
    automatically deletes/reverts any flagged post or avatar once detected. */
-var NSFW_TF_CDN = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js";
-var NSFW_LIB_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@2.4.2/dist/nsfwjs.min.js";
-var NSFW_MODEL_URLS = [
-  "https://cdn.jsdelivr.net/gh/infinitered/nsfwjs@master/example/nsfw_demo/public/quant_nsfw_mobilenet/",
-  "https://unpkg.com/nsfwjs@2.4.2/dist/models/mobilenet_v2/"
-];
-var _nsfwModelPromise = null;
-var _nsfwUrlCache = new Map();
-var _nsfwInFlight = new Map();
 
-function loadExternalScriptOnce(src, globalName) {
+function loadExternalScriptOnce(src, globalName, fallbackSrc) {
   if (globalName && window[globalName]) return Promise.resolve(window[globalName]);
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-nsfw-src="' + src + '"]');
+  const tryLoad = (url) => new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-nsfw-src="' + url + '"]');
     if (existing) {
       if (globalName && window[globalName]) { resolve(window[globalName]); return; }
       existing.addEventListener("load", () => resolve(globalName ? window[globalName] : true), { once: true });
-      existing.addEventListener("error", () => reject(new Error("script load failed: " + src)), { once: true });
+      existing.addEventListener("error", () => reject(new Error("script load failed: " + url)), { once: true });
       return;
     }
     const s = document.createElement("script");
     s.async = true;
     s.crossOrigin = "anonymous";
-    s.dataset.nsfwSrc = src;
-    s.src = src;
+    s.dataset.nsfwSrc = url;
+    s.src = url;
     s.onload = () => resolve(globalName ? window[globalName] : true);
     s.onerror = () => {
       s.remove();
-      reject(new Error("script load failed: " + src));
+      reject(new Error("script load failed: " + url));
     };
     document.head.appendChild(s);
+  });
+  return tryLoad(src).catch((err) => {
+    if (fallbackSrc) return tryLoad(fallbackSrc);
+    throw err;
   });
 }
 
 function getNsfwModel() {
   if (_nsfwModelPromise) return _nsfwModelPromise;
-  const tfCdn = NSFW_TF_CDN || "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js";
-  const libCdn = NSFW_LIB_CDN || "https://cdn.jsdelivr.net/npm/nsfwjs@2.4.2/dist/nsfwjs.min.js";
-  const modelUrls = NSFW_MODEL_URLS || [
-    "https://cdn.jsdelivr.net/gh/infinitered/nsfwjs@master/example/nsfw_demo/public/quant_nsfw_mobilenet/",
-    "https://unpkg.com/nsfwjs@2.4.2/dist/models/mobilenet_v2/"
-  ];
+  const tfCdn = NSFW_TF_CDN || "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js";
+  const modelJsCdn = NSFW_MODEL_JS_CDN || "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/models/mobilenet_v2/model.min.js";
+  const shardJsCdn = NSFW_SHARD_JS_CDN || "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/models/mobilenet_v2/group1-shard1of1.min.js";
+  const libCdn = NSFW_LIB_CDN || "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/browser/nsfwjs.min.js";
   _nsfwModelPromise = (async () => {
-    await loadExternalScriptOnce(tfCdn, "tf");
-    await loadExternalScriptOnce(libCdn, "nsfwjs");
+    await loadExternalScriptOnce(
+      tfCdn,
+      "tf",
+      "https://unpkg.com/@tensorflow/tfjs@4.22.0/dist/tf.min.js"
+    );
+    await Promise.all([
+      loadExternalScriptOnce(
+        modelJsCdn,
+        "model",
+        "https://unpkg.com/nsfwjs@4.4.0/dist/models/mobilenet_v2/model.min.js"
+      ),
+      loadExternalScriptOnce(
+        shardJsCdn,
+        "group1_shard1of1",
+        "https://unpkg.com/nsfwjs@4.4.0/dist/models/mobilenet_v2/group1-shard1of1.min.js"
+      )
+    ]);
+    await loadExternalScriptOnce(
+      libCdn,
+      "nsfwjs",
+      "https://unpkg.com/nsfwjs@4.4.0/dist/browser/nsfwjs.min.js"
+    );
     if (!window.nsfwjs || typeof window.nsfwjs.load !== "function") {
       throw new Error("nsfwjs unavailable");
     }
-    for (const modelUrl of modelUrls) {
-      try {
-        return await window.nsfwjs.load(modelUrl, { size: 224 });
-      } catch (e) {}
-    }
-    return await window.nsfwjs.load();
+    return await window.nsfwjs.load("MobileNetV2", { size: 224 });
   })().catch((err) => {
     _nsfwModelPromise = null;
     throw err;
@@ -13542,10 +13640,10 @@ function isPredictionsNsfw(predictions) {
   const neutral = scores.Neutral || 0;
   const drawing = scores.Drawing || 0;
   const safeScore = neutral + drawing;
-  if (porn >= 0.48 || hentai >= 0.52) return true;
-  if (porn + hentai >= 0.55) return true;
-  if (sexy >= 0.78 && safeScore < 0.18) return true;
-  if (porn + hentai + sexy >= 0.82 && (porn >= 0.25 || hentai >= 0.28)) return true;
+  if (porn >= 0.30 || hentai >= 0.35) return true;
+  if (porn + hentai >= 0.38) return true;
+  if (sexy >= 0.58 && safeScore < 0.32) return true;
+  if (porn + hentai + sexy >= 0.65 && (porn >= 0.16 || hentai >= 0.18 || sexy >= 0.48)) return true;
   return false;
 }
 
@@ -13606,8 +13704,9 @@ async function checkMediaNsfw(url, blob) {
       try {
         img = await loadImageForNsfw(targetSrc, isBlob);
       } catch (err) {
-        if (!isBlob && targetSrc !== key && key) {
-          img = await loadImageForNsfw(key, false);
+        if (!isBlob && key && key.startsWith("https://")) {
+          const proxied = "/api/media-proxy?url=" + encodeURIComponent(targetSrc);
+          img = await loadImageForNsfw(proxied, false);
         } else {
           throw err;
         }
@@ -13619,7 +13718,21 @@ async function checkMediaNsfw(url, blob) {
       const ctx = cv.getContext("2d");
       ctx.drawImage(img, 0, 0, 224, 224);
       const predictions = await model.classify(cv);
-      const flagged = isPredictionsNsfw(predictions);
+      let flagged = isPredictionsNsfw(predictions);
+
+      // Also check a center square crop for non-square images so NSFW content in tall/wide photos isn't diluted
+      const nw = img.naturalWidth || img.width || 0;
+      const nh = img.naturalHeight || img.height || 0;
+      if (!flagged && nw > 0 && nh > 0 && Math.abs(nw - nh) > Math.min(nw, nh) * 0.15) {
+        const side = Math.min(nw, nh);
+        const sx = Math.floor((nw - side) / 2);
+        const sy = Math.floor((nh - side) / 2);
+        ctx.clearRect(0, 0, 224, 224);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, 224, 224);
+        const cropPreds = await model.classify(cv);
+        flagged = isPredictionsNsfw(cropPreds);
+      }
+
       if (key) {
         if (_nsfwUrlCache.size > 400) {
           const firstKey = _nsfwUrlCache.keys().next().value;
@@ -13645,6 +13758,15 @@ function purgeNsfwMessageEverywhere(info) {
   const numTs = Number(ts) || null;
   const strId = id ? String(id) : "";
   const isMyPost = !!(sender && myName && sender === myName);
+
+  if (strId) _nsfwPurgedKeys.add(strId);
+  if (sender && numTs != null) _nsfwPurgedKeys.add(sender + "|" + numTs);
+
+  for (let i = uploadPlaceholders.length - 1; i >= 0; i--) {
+    if (numTs != null && uploadPlaceholders[i].ts === numTs) {
+      removeUploadPlaceholder(uploadPlaceholders[i]);
+    }
+  }
 
   if (mode === "dm" && peer) {
     // Remove from open or stashed DM DOM
@@ -13694,21 +13816,25 @@ function purgeNsfwMessageEverywhere(info) {
   };
 
   if (!tryRemoveRoom()) {
-    setTimeout(tryRemoveRoom, 450);
-    setTimeout(tryRemoveRoom, 1400);
+    setTimeout(tryRemoveRoom, 350);
+    setTimeout(tryRemoveRoom, 1200);
   }
-  if (numTs && sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
-    sbDeleteBy(numTs, sender);
-  }
-  if (isSocketReadyToSend() && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
-    socket.send(JSON.stringify({
-      t: "del",
-      id: strId,
-      silent: true,
-      ts: numTs,
-      from: sender
-    }));
-  }
+  const sendDelAndPurge = () => {
+    if (numTs && sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
+      sbDeleteBy(numTs, sender);
+    }
+    if (isSocketReadyToSend() && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
+      socket.send(JSON.stringify({
+        t: "del",
+        id: strId,
+        silent: true,
+        ts: numTs,
+        from: sender
+      }));
+    }
+  };
+  sendDelAndPurge();
+  setTimeout(sendDelAndPurge, 450);
   if (isMyPost) toast("NSFW media detected and removed");
 }
 
@@ -13785,7 +13911,7 @@ function nsfwModerateGroupIcon(url, blob) {
 
 // Pre-warm the NSFW model on idle so background checks finish even faster
 if (typeof window !== "undefined") {
-  setTimeout(() => { getNsfwModel().catch(() => {}); }, 3500);
+  setTimeout(() => { getNsfwModel().catch(() => {}); }, 800);
 }
 
 // Last thing in the module: nothing above is in a temporal dead zone any more,

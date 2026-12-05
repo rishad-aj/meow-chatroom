@@ -97,7 +97,7 @@ function loadStaticEntry(filePath, stats, ext, cb) {
 function serveStaticEntry(req, res, entry, cacheControl) {
   res.setHeader("Content-Type", entry.mime);
   res.setHeader("ETag", entry.etag);
-  res.setHeader("Cache-Control", cacheControl || "no-cache");
+  res.setHeader("Cache-Control", cacheControl || "no-store, no-cache, must-revalidate");
   if (entry.compressible) res.setHeader("Vary", "Accept-Encoding");
 
   if (req.headers["if-none-match"] === entry.etag) {
@@ -328,6 +328,52 @@ const server = http.createServer(async (req, res) => {
         res.status(500).json({ error: "Internal server error" });
       }
     }
+    return;
+  }
+
+  if (pathname === "/api/media-proxy" && (req.method === "GET" || req.method === "HEAD")) {
+    const rawTarget = parsedUrl.searchParams.get("url") || "";
+    let targetUrl;
+    try {
+      targetUrl = new URL(rawTarget);
+    } catch (e) {
+      res.status(400).end("Invalid URL");
+      return;
+    }
+    if (targetUrl.protocol !== "https:" || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/i.test(targetUrl.hostname)) {
+      res.status(403).end("Forbidden URL");
+      return;
+    }
+    const upReq = https.get(
+      targetUrl.href,
+      {
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          Accept: "image/*,*/*;q=0.8",
+        },
+        timeout: 12000,
+      },
+      (upRes) => {
+        if ((upRes.statusCode || 500) >= 400) {
+          res.status(upRes.statusCode || 502).end("Upstream error");
+          upRes.resume();
+          return;
+        }
+        const ct = String(upRes.headers["content-type"] || "image/jpeg");
+        res.setHeader("Content-Type", ct);
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.statusCode = 200;
+        upRes.pipe(res);
+      }
+    );
+    upReq.on("timeout", () => {
+      upReq.destroy(new Error("Timeout"));
+    });
+    upReq.on("error", () => {
+      if (!res.headersSent) res.status(502).end("Fetch failed");
+      else if (!res.writableEnded) res.end();
+    });
     return;
   }
 
