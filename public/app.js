@@ -2735,8 +2735,8 @@ let pendingDelIds = [];
 const uploadPlaceholders = [];
 const bannedNames = new Set();
 
-let adminImpersonating = false;
-function isAdmin() { return myName === "admin" || adminImpersonating; }
+var adminImpersonating = false;
+function isAdmin() { return myName === "admin" || !!adminImpersonating; }
 
 // Verified users may delete any message except the admin's or another verified
 // user's (the server enforces the same rule, so this only drives the UI).
@@ -3876,7 +3876,7 @@ function clearReply() {
 }
 
 /* ---------- edit message ---------- */
-let editingConvo = null;
+var editingConvo = null;
 function startEdit(m) {
   clearReply();
   editDraftBackup = msgInput.textContent;
@@ -4858,9 +4858,9 @@ function sendFakeSys(suffix) {
 document.getElementById("asJoinBtn").addEventListener("click", () => sendFakeSys(" joined"));
 document.getElementById("asLeftBtn").addEventListener("click", () => sendFakeSys(" left"));
 
-const adminImpBar = document.getElementById("adminImpBar");
-const adminImpName = document.getElementById("adminImpName");
-const adminImpBackBtn = document.getElementById("adminImpBackBtn");
+var adminImpBar = document.getElementById("adminImpBar");
+var adminImpName = document.getElementById("adminImpName");
+var adminImpBackBtn = document.getElementById("adminImpBackBtn");
 
 function syncAdminImpBar() {
   if (!adminImpBar) return;
@@ -7808,9 +7808,9 @@ async function reloadChatHistoryAsync() {
   if (soft && !wasBottom) { try { scroller.scrollTop = prevTop; } catch (e) {} }
 }
 
-let lastSendTs = 0;
+var lastSendTs = 0;
 function nextSendTs() {
-  lastSendTs = Math.max(Date.now(), lastSendTs + 1);
+  lastSendTs = Math.max(Date.now(), (lastSendTs || 0) + 1);
   return lastSendTs;
 }
 function isSocketReadyToSend() {
@@ -13469,15 +13469,15 @@ document.addEventListener("keydown", (e) => {
    zero pre-send delay. Verification runs concurrently in the background using
    the free, unlimited, open-source NSFWJS classifier (MobileNetV2) and
    automatically deletes/reverts any flagged post or avatar once detected. */
-const NSFW_TF_CDN = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js";
-const NSFW_LIB_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@2.4.2/dist/nsfwjs.min.js";
-const NSFW_MODEL_URLS = [
+var NSFW_TF_CDN = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js";
+var NSFW_LIB_CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@2.4.2/dist/nsfwjs.min.js";
+var NSFW_MODEL_URLS = [
   "https://cdn.jsdelivr.net/gh/infinitered/nsfwjs@master/example/nsfw_demo/public/quant_nsfw_mobilenet/",
   "https://unpkg.com/nsfwjs@2.4.2/dist/models/mobilenet_v2/"
 ];
-let _nsfwModelPromise = null;
-const _nsfwUrlCache = new Map();
-const _nsfwInFlight = new Map();
+var _nsfwModelPromise = null;
+var _nsfwUrlCache = new Map();
+var _nsfwInFlight = new Map();
 
 function loadExternalScriptOnce(src, globalName) {
   if (globalName && window[globalName]) return Promise.resolve(window[globalName]);
@@ -13505,13 +13505,19 @@ function loadExternalScriptOnce(src, globalName) {
 
 function getNsfwModel() {
   if (_nsfwModelPromise) return _nsfwModelPromise;
+  const tfCdn = NSFW_TF_CDN || "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js";
+  const libCdn = NSFW_LIB_CDN || "https://cdn.jsdelivr.net/npm/nsfwjs@2.4.2/dist/nsfwjs.min.js";
+  const modelUrls = NSFW_MODEL_URLS || [
+    "https://cdn.jsdelivr.net/gh/infinitered/nsfwjs@master/example/nsfw_demo/public/quant_nsfw_mobilenet/",
+    "https://unpkg.com/nsfwjs@2.4.2/dist/models/mobilenet_v2/"
+  ];
   _nsfwModelPromise = (async () => {
-    await loadExternalScriptOnce(NSFW_TF_CDN, "tf");
-    await loadExternalScriptOnce(NSFW_LIB_CDN, "nsfwjs");
+    await loadExternalScriptOnce(tfCdn, "tf");
+    await loadExternalScriptOnce(libCdn, "nsfwjs");
     if (!window.nsfwjs || typeof window.nsfwjs.load !== "function") {
       throw new Error("nsfwjs unavailable");
     }
-    for (const modelUrl of NSFW_MODEL_URLS) {
+    for (const modelUrl of modelUrls) {
       try {
         return await window.nsfwjs.load(modelUrl, { size: 224 });
       } catch (e) {}
@@ -13570,6 +13576,8 @@ function loadImageForNsfw(srcUrl, isBlobUrl) {
 }
 
 async function checkMediaNsfw(url, blob) {
+  if (!_nsfwUrlCache) _nsfwUrlCache = new Map();
+  if (!_nsfwInFlight) _nsfwInFlight = new Map();
   const key = String(url || "");
   if (key && _nsfwUrlCache.has(key)) return _nsfwUrlCache.get(key);
   if (key && isUrlPatternNsfw(key)) {
