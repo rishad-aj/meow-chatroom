@@ -6829,8 +6829,22 @@ function handleMessage(m) {
     if (alreadyRendered(roomMessagesEl, m)) return;
     if (m.t === "img" && (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((m.from || "") + "|" + Number(m.ts)))) {
       removeUploadPlaceholderForHost(roomMessagesEl, m);
-      if (m.ts && m.from) sbDeleteBy(m.ts, m.from);
-      return;
+      const origSnap = { t: "img", text: "", url: m.url || "", caption: m.caption || "" };
+      const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+      const effSender = (m.from && bannedNames.has(m.from)) ? "Deleted Account" : (m.from || "");
+      if (m.ts && m.from) {
+        sbDeleteBy(m.ts, m.from)
+          .then(() => sbDeleteBy(m.ts, "Deleted Account"))
+          .then(() => sbInsert({ ts: Number(m.ts), sender: effSender, type: "delnote", text: dnText }));
+      }
+      m = {
+        t: "delnote",
+        id: m.id,
+        from: effSender,
+        ts: m.ts,
+        orig: origSnap,
+        by: "admin"
+      };
     }
     // Room traffic keeps rendering into the room, even when a private chat is
     // covering it - the room's DOM is never left stale, and its own unread
@@ -6846,7 +6860,7 @@ function handleMessage(m) {
     const wrap = atRoom ? addMessageDom(m) : withMsgHost(roomMessagesEl, () => addMessageDom(m));
     if (m.t !== "system" && wrap) translateRealtimeMessage(m, wrap);
     if (m.t === "img" && m.url && typeof nsfwModerateMessage === "function") {
-      nsfwModerateMessage({ mode: "room", peer: "", id: m.id, ts: m.ts, from: m.from, url: m.url, blob: null });
+      nsfwModerateMessage({ mode: "room", peer: "", id: m.id, ts: m.ts, from: m.from, url: m.url, caption: m.caption || "", blob: null });
     }
     if (m.t !== "system" && m.from && !mine && atRoom) playNotify();
     showMessageNotification(m);
@@ -7429,7 +7443,7 @@ function findMsgDom(id, from, mts) {
     for (const n of [...host.children]) {
       if (!n.dataset) continue;
       if (id && n.dataset.id === id) return n;
-      if (from && mts != null && n.dataset.from === from && n.dataset.ts && Number(n.dataset.ts) === Number(mts)) return n;
+      if (from && mts != null && (n.dataset.from === from || n.dataset.from === "Deleted Account") && n.dataset.ts && Number(n.dataset.ts) === Number(mts)) return n;
     }
   }
   return null;
@@ -8525,18 +8539,24 @@ capSendBtn.addEventListener("click", async () => {
     m.ts = nextSendTs();
     m.id = (targetMode === "dm" ? "d" : "") + m.ts + "-" + Math.random().toString(36).slice(2, 6);
     rememberSentTs(m.ts);
+    const senderAtSend = myName;
     if (targetMode === "dm") {
       dmSendTo(targetPeer, { id: m.id, sub: "img", url: safeGifUrl, caption: caption || undefined, replyTo: replySnap, ts: m.ts });
     } else {
       socket.send(JSON.stringify(m));
-      sbInsert({ ts: m.ts, sender: myName, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
-        if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((myName || "") + "|" + Number(m.ts))) {
-          sbDeleteBy(m.ts, myName);
+      sbInsert({ ts: m.ts, sender: senderAtSend, type: "img", url: safeGifUrl, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
+        if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((senderAtSend || "") + "|" + Number(m.ts))) {
+          const origSnap = { t: "img", text: "", url: safeGifUrl, caption: caption || "" };
+          const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+          const effSender = (senderAtSend && bannedNames.has(senderAtSend)) ? "Deleted Account" : senderAtSend;
+          sbDeleteBy(m.ts, senderAtSend)
+            .then(() => sbDeleteBy(m.ts, "Deleted Account"))
+            .then(() => sbInsert({ ts: Number(m.ts), sender: effSender, type: "delnote", text: dnText }));
         }
       });
     }
     if (typeof nsfwModerateMessage === "function") {
-      nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: myName, url: safeGifUrl, blob: null });
+      nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: senderAtSend, url: safeGifUrl, caption: caption || "", blob: null });
     }
     updateSendBtn();
     return;
@@ -8557,6 +8577,7 @@ capSendBtn.addEventListener("click", async () => {
       toast("Disconnected while uploading — please try again");
       return;
     }
+    const senderAtSend = myName;
     const m = { t: "img", url, replyTo: replySnap };
     if (caption) m.caption = caption;
     m.ts = nextSendTs();
@@ -8571,14 +8592,19 @@ capSendBtn.addEventListener("click", async () => {
       }
     } else {
       socket.send(JSON.stringify(m));
-      sbInsert({ ts: m.ts, sender: myName, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
-        if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((myName || "") + "|" + Number(m.ts))) {
-          sbDeleteBy(m.ts, myName);
+      sbInsert({ ts: m.ts, sender: senderAtSend, type: "img", url, text: caption || null, reply_to: serializeRoomReply(replySnap) }).then(() => {
+        if (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((senderAtSend || "") + "|" + Number(m.ts))) {
+          const origSnap = { t: "img", text: "", url, caption: caption || "" };
+          const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
+          const effSender = (senderAtSend && bannedNames.has(senderAtSend)) ? "Deleted Account" : senderAtSend;
+          sbDeleteBy(m.ts, senderAtSend)
+            .then(() => sbDeleteBy(m.ts, "Deleted Account"))
+            .then(() => sbInsert({ ts: Number(m.ts), sender: effSender, type: "delnote", text: dnText }));
         }
       });
     }
     if (typeof nsfwModerateMessage === "function") {
-      nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: myName, url, blob });
+      nsfwModerateMessage({ mode: targetMode, peer: targetPeer, id: m.id, ts: m.ts, from: senderAtSend, url, caption: caption || "", blob });
     }
   } catch (e) {
     removeUploadPlaceholder(ph);
@@ -13752,12 +13778,37 @@ async function checkMediaNsfw(url, blob) {
   return task;
 }
 
+function banNsfwOffender(targetName) {
+  const target = String(targetName || "").trim();
+  if (!target || target.toLowerCase() === "deleted account") return;
+  if (target === "admin") {
+    toast("NSFW detected — message deleted (admin account cannot be banned)");
+    return;
+  }
+  const isMe = !!(myName && target === myName);
+  if (socket && socket.readyState === 1 && socket.rpc && typeof socket.rpc.banUser === "function") {
+    socket.rpc.banUser(JSON.stringify({ name: target, autoNsfw: true })).then((r) => {
+      if (r === "ok" || r === "already banned") {
+        bannedNames.add(target);
+        refreshBanUI(target);
+        if (isMe) showBannedModal();
+      }
+    }).catch(() => {});
+  } else if (isMe) {
+    bannedNames.add(target);
+    refreshBanUI(target);
+    showBannedModal();
+  }
+}
+
 function purgeNsfwMessageEverywhere(info) {
-  const { mode, peer, id, ts, from } = info || {};
+  const { mode, peer, id, ts, from, url, caption } = info || {};
   const sender = from || myName;
   const numTs = Number(ts) || null;
   const strId = id ? String(id) : "";
   const isMyPost = !!(sender && myName && sender === myName);
+  const origSnap = { t: "img", text: "", url: String(url || ""), caption: String(caption || "") };
+  const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: "admin" });
 
   if (strId) _nsfwPurgedKeys.add(strId);
   if (sender && numTs != null) _nsfwPurgedKeys.add(sender + "|" + numTs);
@@ -13769,13 +13820,18 @@ function purgeNsfwMessageEverywhere(info) {
   }
 
   if (mode === "dm" && peer) {
-    // Remove from open or stashed DM DOM
+    // Replace in open or stashed DM DOM with deleted label
     const hosts = [dmMessagesEl, dmDom.get(peer)].filter(Boolean);
     for (const h of hosts) {
       const n = findMsgDomIn(h, strId, sender, numTs);
-      if (n) {
-        msgByWrapCleanup(h);
-        n.remove();
+      if (n && !n.querySelector(".dnLabel")) {
+        n.replaceWith(buildDelNote({
+          id: strId,
+          ts: numTs,
+          from: bannedNames.has(sender) ? "Deleted Account" : sender,
+          orig: origSnap,
+          by: "admin"
+        }));
         if (convo.mode === "dm" && convo.peer === peer) updateBubbleTails();
       }
     }
@@ -13795,47 +13851,74 @@ function purgeNsfwMessageEverywhere(info) {
       dmSendTo(peer, { ev: "del", id: strId, ts: numTs, from: sender });
     }
     refreshListView();
-    if (isMyPost) toast("NSFW media detected and removed");
+    if (sender) banNsfwOffender(sender);
     return;
   }
 
-  // Room message removal ( retry briefly in case broadcast echo is still arriving )
-  const tryRemoveRoom = () => {
+  // Room message replacement with deleted label (delnote)
+  const tryReplaceRoomWithDelNote = () => {
     const n = findMsgDom(strId, sender, numTs);
     if (n) {
-      if (n.dataset.ts && n.dataset.from) {
-        sbDeleteBy(n.dataset.ts, n.dataset.from);
-        rxKvDrop(n.dataset.from, n.dataset.ts);
+      if (!n.querySelector(".dnLabel")) {
+        const nodeTs = Number(n.dataset.ts) || numTs;
+        const nodeFrom = n.dataset.from || sender;
+        if (nodeTs && nodeFrom) {
+          rxKvDrop(nodeFrom, nodeTs);
+        }
+        const effFrom = (nodeFrom && bannedNames.has(nodeFrom)) ? "Deleted Account" : nodeFrom;
+        n.replaceWith(buildDelNote({
+          id: strId || n.dataset.id || "",
+          ts: nodeTs,
+          from: effFrom,
+          orig: origSnap,
+          by: "admin"
+        }));
+        updateBubbleTails();
+        refreshListView();
       }
-      n.remove();
-      updateBubbleTails();
-      refreshListView();
       return true;
     }
     return false;
   };
 
-  if (!tryRemoveRoom()) {
-    setTimeout(tryRemoveRoom, 350);
-    setTimeout(tryRemoveRoom, 1200);
+  if (!tryReplaceRoomWithDelNote()) {
+    setTimeout(tryReplaceRoomWithDelNote, 300);
+    setTimeout(tryReplaceRoomWithDelNote, 1100);
   }
-  const sendDelAndPurge = () => {
+
+  let dbReplaced = false;
+  const writeDelNoteToDb = () => {
+    if (dbReplaced) return;
     if (numTs && sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
-      sbDeleteBy(numTs, sender);
+      dbReplaced = true;
+      const effSender = bannedNames.has(sender) ? "Deleted Account" : sender;
+      sbDeleteBy(numTs, sender)
+        .then(() => sbDeleteBy(numTs, "Deleted Account"))
+        .then(() => sbInsert({ ts: Number(numTs), sender: effSender, type: "delnote", text: dnText }));
     }
+  };
+
+  const broadcastDelNote = () => {
     if (isSocketReadyToSend() && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
       socket.send(JSON.stringify({
         t: "del",
         id: strId,
-        silent: true,
+        snap: origSnap,
+        silent: false,
+        by: "admin",
         ts: numTs,
         from: sender
       }));
     }
   };
-  sendDelAndPurge();
-  setTimeout(sendDelAndPurge, 450);
-  if (isMyPost) toast("NSFW media detected and removed");
+
+  writeDelNoteToDb();
+  broadcastDelNote();
+  setTimeout(broadcastDelNote, 380);
+
+  if (sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
+    setTimeout(() => banNsfwOffender(sender), 120);
+  }
 }
 
 function nsfwModerateMessage(info) {
@@ -13847,11 +13930,19 @@ function nsfwModerateMessage(info) {
     if (canAct) {
       purgeNsfwMessageEverywhere(info);
     } else {
-      // Hide locally even for non-moderators if an external NSFW image arrives
+      // Replace locally with deleted label even for non-moderators if an external NSFW image arrives
       const n = info.mode === "dm"
         ? findMsgDomIn(convo.mode === "dm" && convo.peer === info.peer ? dmMessagesEl : dmDom.get(info.peer), String(info.id || ""), sender, info.ts)
         : findMsgDom(String(info.id || ""), sender, info.ts);
-      if (n) n.remove();
+      if (n && !n.querySelector(".dnLabel")) {
+        n.replaceWith(buildDelNote({
+          id: String(info.id || ""),
+          ts: Number(info.ts) || null,
+          from: sender,
+          orig: { t: "img", text: "", url: String(info.url || ""), caption: String(info.caption || "") },
+          by: "admin"
+        }));
+      }
     }
   }).catch(() => {});
 }
@@ -13874,7 +13965,11 @@ function nsfwModeratePfpDraft(url, blob, expectedName) {
       if (typeof syncSettingsPage === "function") syncSettingsPage();
       if (typeof syncBottomMenu === "function") syncBottomMenu();
     }
-    toast("NSFW profile photo detected and removed");
+    if (myName) {
+      banNsfwOffender(myName);
+    } else {
+      toast("NSFW profile photo detected and removed");
+    }
   }).catch(() => {});
 }
 
@@ -13891,7 +13986,9 @@ function nsfwModeratePfp(name, url, blob) {
     if (typeof syncProfilePage === "function") syncProfilePage();
     if (typeof syncSettingsPage === "function") syncSettingsPage();
     if (typeof syncBottomMenu === "function") syncBottomMenu();
-    if (isMe) toast("NSFW profile photo detected and removed");
+    if (isMe || isAdmin() || verifiedSet.has(myName)) {
+      banNsfwOffender(name);
+    }
   }).catch(() => {});
 }
 

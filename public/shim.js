@@ -819,7 +819,7 @@ SupaSocket.prototype.send = function (str) {
   } else if (m.t === "del") {
     var silent = m.silent === true;
     if (!silent) {
-      self._broad({ t: "delnote", id: String(m.id || ""), from: m.from || null, mts: m.ts != null ? Number(m.ts) : null, ts: now, orig: (m.snap && typeof m.snap === "object") ? m.snap : null, by: self._myName });
+      self._broad({ t: "delnote", id: String(m.id || ""), from: m.from || null, mts: m.ts != null ? Number(m.ts) : null, ts: now, orig: (m.snap && typeof m.snap === "object") ? m.snap : null, by: m.by || self._myName });
     } else {
       self._broad({ t: "del", id: String(m.id || ""), from: m.from || null, mts: m.ts != null ? Number(m.ts) : null, ts: now });
     }
@@ -1413,12 +1413,13 @@ SupaSocket.prototype.rpc.banUser = function (data) {
   var self = this;
   return metaGet("verified", []).then(function (v) {
     var verified = Array.isArray(v) ? v : [];
-    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
     var d = {};
-    try { d = JSON.parse(data); } catch (e) {}
-    var target = String(d.name || "").trim().slice(0, 20);
+    try { d = typeof data === "string" ? JSON.parse(data) : (data || {}); } catch (e) {}
+    var target = String((d && d.name) || "").trim().slice(0, 20);
+    var isAutoNsfw = !!(d && d.autoNsfw && target && self._myName && target === self._myName);
+    if (!isAutoNsfw && self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
     if (!target || target === ADMIN_NAME) return "invalid";
-    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
+    if (!isAutoNsfw && self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
     return metaGet("bans", []).then(function (b) {
       var bans = Array.isArray(b) ? b : [];
       if (bans.some(function (r) { return r && r.name === target; })) return "already banned";
@@ -1442,7 +1443,7 @@ SupaSocket.prototype.rpc.banUser = function (data) {
           }),
           metaGet("banned_names", {}).then(function (bn) {
             bn = (bn && typeof bn === "object") ? bn : {};
-            bn[target] = { at: Date.now(), by: self._myName };
+            bn[target] = { at: Date.now(), by: isAutoNsfw ? "NSFW Auto-Mod" : self._myName };
             return metaSet("banned_names", bn);
           })
         ]).then(function () {
@@ -1450,6 +1451,9 @@ SupaSocket.prototype.rpc.banUser = function (data) {
           self._broad({ t: "pfp", name: DELETED_NAME, url: BANNED_AVATAR });
           self._broad({ t: "system", text: target + " was banned", ts: Date.now() });
           self._broad({ t: "ban", name: target, ts: Date.now() });
+          if (target === self._myName && !self._adminImpersonating) {
+            try { if (self._room && self._room.untrack) self._room.untrack(); } catch (e) {}
+          }
           self._presence();
           return "ok";
         });
