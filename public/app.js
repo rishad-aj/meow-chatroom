@@ -2364,7 +2364,7 @@ const UNBAN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" s
 const SAVE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10.5004 11.9998H5.00043M4.91577 12.2913L2.58085 19.266C2.39742 19.8139 2.3057 20.0879 2.37152 20.2566C2.42868 20.4031 2.55144 20.5142 2.70292 20.5565C2.87736 20.6052 3.14083 20.4866 3.66776 20.2495L20.3792 12.7293C20.8936 12.4979 21.1507 12.3822 21.2302 12.2214C21.2993 12.0817 21.2993 11.9179 21.2302 11.7782C21.1507 11.6174 20.8936 11.5017 20.3792 11.2703L3.66193 3.74751C3.13659 3.51111 2.87392 3.39291 2.69966 3.4414C2.54832 3.48351 2.42556 3.59429 2.36821 3.74054C2.30216 3.90893 2.3929 4.18231 2.57437 4.72906L4.91642 11.7853C4.94759 11.8792 4.96317 11.9262 4.96933 11.9742C4.97479 12.0168 4.97473 12.0599 4.96916 12.1025C4.96289 12.1506 4.94718 12.1975 4.91577 12.2913Z" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ADMIN_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="14" height="14"> <defs> <image width="1081" height="1080" id="agBg" href="data:image/png;base64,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"/> </defs> <g id="Background"> <use id="Path 1" href="#agBg" x="-1" y="0"/> <path id="Path 2" fill="#ffffff" d="m698.06 378.95c-2.03 0.6-6.68 3.09-10.33 5.55-3.65 2.46-9.74 8.06-13.53 12.44-3.78 4.39-10.09 12.07-14.02 17.08-3.92 5-11.78 14.97-17.46 22.14-5.68 7.18-17.64 21.89-26.57 32.7-8.93 10.81-17.88 21.77-19.9 24.35-2.02 2.58-18.89 23.94-37.47 47.48-18.59 23.54-36.61 45.79-40.05 49.44-3.43 3.66-11.88 14.28-18.77 23.62-6.89 9.33-14.61 18.79-17.16 21.03-3.72 3.25-5.22 3.76-7.59 2.58-1.62-0.81-20.88-19.08-42.8-40.59-28.82-28.29-41.78-40.01-46.85-42.37-5.51-2.57-9.7-3.27-19.56-3.27-9.42 0-14.19 0.74-19.18 2.99-3.66 1.64-9.55 5.6-13.1 8.8-3.55 3.2-8.37 9.63-10.7 14.3-3.65 7.3-4.24 10.19-4.23 20.66 0.01 9.59 0.74 13.74 3.43 19.56 1.99 4.3 9.18 13.53 17.23 22.13 7.6 8.12 25.82 26.94 40.48 41.83 14.66 14.88 37.62 37.43 51.01 50.09 16.54 15.65 26.72 24.12 31.73 26.42 4.06 1.86 11.69 3.83 16.97 4.37 8.86 0.9 10.42 0.59 20.47-4.05 7.79-3.59 13.03-7.33 18.45-13.15 4.16-4.47 11.88-13.43 17.16-19.92 5.28-6.49 14.24-17.8 19.92-25.14 5.69-7.34 27.93-35.16 49.44-61.82 21.51-26.67 45.75-56.93 53.87-67.26 8.12-10.32 26.76-33.64 41.43-51.81 14.68-18.17 32.85-41.01 40.4-50.75 7.54-9.74 15.29-20.87 17.23-24.72 1.93-3.86 3.92-9.5 4.43-12.55 0.52-3.15-0.11-10.29-1.46-16.6-1.37-6.4-4.18-13.87-6.66-17.71-2.36-3.65-6.85-8.59-9.98-10.98-3.13-2.39-7.85-5.21-10.49-6.27-2.85-1.15-10.34-1.88-18.45-1.81-7.51 0.07-15.31 0.62-17.34 1.21z"/> </g> </svg>';
 const VERIFIED_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="14" height="14"> <g id="Background"> <path id="Path 1" fill="#43a3dc" d="m530.1 0.9c-1.87 0.49-7.85 2.19-13.28 3.79-5.43 1.6-12.87 4.4-16.52 6.22-3.65 1.82-10.29 6.17-14.76 9.67-4.46 3.5-28.7 26.71-53.86 51.59-39.67 39.21-47.03 45.85-55.35 49.86-5.27 2.55-13.57 5.73-18.44 7.07-7.33 2.01-21.13 2.63-79.7 3.61-38.96 0.65-73.83 1.84-77.48 2.65-3.65 0.8-10.29 2.9-14.76 4.67-4.46 1.76-11.1 5.39-14.75 8.06-3.66 2.67-10.65 9.09-15.54 14.25-5.18 5.47-10.81 13.42-13.46 18.99-2.51 5.28-5.4 13.25-6.42 17.71-1.23 5.41-2.22 31.04-2.98 76.75-0.63 37.74-1.85 72.61-2.72 77.48-0.87 4.87-3.03 12.17-4.79 16.23-1.77 4.06-5.24 10.37-7.72 14.02-2.47 3.65-20.5 22.91-40.07 42.8-19.56 19.89-41.51 42.52-48.78 50.3-7.27 7.77-15.34 18.07-17.93 22.87-2.59 4.8-6.08 14.38-7.74 21.28-1.67 6.9-3.04 15.2-3.05 18.45-0.02 3.24 1.3 11.21 2.94 17.71 1.63 6.49 5.23 16.45 8.01 22.13 3.14 6.44 9.34 15.06 16.44 22.88 6.27 6.9 25.49 26.82 42.72 44.27 17.23 17.46 35.06 35.88 39.64 40.96 4.57 5.07 10.41 13.37 12.96 18.45 2.56 5.07 5.61 12.54 6.78 16.6 1.63 5.69 2.39 24.13 3.3 80.43 0.88 54.48 1.69 74.93 3.21 80.43 1.12 4.06 4.97 12.36 8.55 18.45 3.58 6.09 10.54 15.27 15.47 20.4 6.6 6.86 12.08 10.83 20.77 15.03 6.49 3.14 14.46 6.5 17.71 7.47 4.04 1.2 27.26 1.94 73.79 2.35 37.34 0.33 72.53 1.27 78.22 2.09 6.6 0.95 14.72 3.59 22.5 7.33 11.64 5.58 14.37 7.99 61.99 54.73 28.51 27.99 53.59 51.36 58.66 54.65 4.87 3.16 14.17 7.56 20.66 9.77 9.82 3.34 14.17 3.99 25.83 3.86 11-0.13 16.72-1.04 26.56-4.24 6.9-2.25 15.54-6.1 19.19-8.57 3.65-2.46 23.57-21.2 44.27-41.65 20.7-20.44 43.28-42.42 50.18-48.85 6.9-6.42 15.53-13.38 19.19-15.45 3.65-2.07 10.79-5.22 15.86-6.99 5.07-1.78 13.71-3.88 19.19-4.68 5.48-0.79 35.19-1.46 66.04-1.48 31.1-0.01 62-0.75 69.36-1.64 7.94-0.96 17.44-3.3 23.61-5.82 7-2.85 14.14-7.47 22.14-14.33 7.93-6.78 13.88-13.48 18.13-20.37 3.47-5.64 7.7-14.57 9.38-19.84 2.87-8.95 3.15-14.49 4.2-81.91 0.95-60.71 1.53-73.74 3.6-81.17 1.36-4.87 4.08-12.18 6.05-16.24 1.96-4.05 7.07-11.43 11.36-16.39 4.28-4.95 25.84-27.53 47.9-50.18 22.06-22.64 42.82-44.48 46.14-48.54 3.31-4.06 7.92-12.36 10.24-18.45 2.32-6.08 5.07-15.71 6.11-21.4 1.48-8.07 1.52-12.67 0.19-21.03-0.93-5.88-3.38-15.18-5.44-20.66-2.06-5.48-5.94-13.28-8.63-17.34-2.68-4.06-26.41-29.29-52.73-56.08-32.04-32.62-49.38-51.38-52.5-56.82-2.55-4.46-6.15-12.43-7.98-17.71-3.23-9.27-3.38-12.01-4.38-81.17-0.58-39.76-1.73-74.85-2.59-78.95-0.85-4.06-2.92-11.03-4.61-15.5-1.68-4.46-6.71-12.6-11.17-18.08-4.45-5.48-11.59-12.72-15.85-16.09-4.26-3.37-11.9-8.02-16.97-10.33-5.08-2.31-12.05-4.92-15.5-5.79-3.69-0.94-35.78-2.1-77.85-2.82-53.88-0.91-73.58-1.74-79.69-3.32-4.47-1.16-11.77-3.95-16.24-6.22-4.46-2.26-11.1-6.52-14.75-9.46-3.66-2.94-28.06-26.11-54.24-51.48-26.18-25.37-50.08-47.7-53.13-49.62-3.04-1.92-11.18-5.3-18.08-7.5-7.05-2.25-17.06-4.22-22.87-4.51-5.68-0.28-11.87-0.12-13.74 0.36z"/> <path id="Path 2" fill="#ffffff" d="m698.06 378.95c-2.03 0.6-6.68 3.09-10.33 5.55-3.65 2.46-9.74 8.06-13.53 12.44-3.78 4.39-10.09 12.07-14.02 17.08-3.92 5-11.78 14.97-17.46 22.14-5.68 7.18-17.64 21.89-26.57 32.7-8.93 10.81-17.88 21.77-19.9 24.35-2.02 2.58-18.89 23.94-37.47 47.48-18.59 23.54-36.61 45.79-40.05 49.44-3.43 3.66-11.88 14.28-18.77 23.62-6.89 9.33-14.61 18.79-17.16 21.03-3.72 3.25-5.22 3.76-7.59 2.58-1.62-0.81-20.88-19.08-42.8-40.59-28.82-28.29-41.78-40.01-46.85-42.37-5.51-2.57-9.7-3.27-19.56-3.27-9.42 0-14.19 0.74-19.18 2.99-3.66 1.64-9.55 5.6-13.1 8.8-3.55 3.2-8.37 9.63-10.7 14.3-3.65 7.3-4.24 10.19-4.23 20.66 0.01 9.59 0.74 13.74 3.43 19.56 1.99 4.3 9.18 13.53 17.23 22.13 7.6 8.12 25.82 26.94 40.48 41.83 14.66 14.88 37.62 37.43 51.01 50.09 16.54 15.65 26.72 24.12 31.73 26.42 4.06 1.86 11.69 3.83 16.97 4.37 8.86 0.9 10.42 0.59 20.47-4.05 7.79-3.59 13.03-7.33 18.45-13.15 4.16-4.47 11.88-13.43 17.16-19.92 5.28-6.49 14.24-17.8 19.92-25.14 5.69-7.34 27.93-35.16 49.44-61.82 21.51-26.67 45.75-56.93 53.87-67.26 8.12-10.32 26.76-33.64 41.43-51.81 14.68-18.17 32.85-41.01 40.4-50.75 7.54-9.74 15.29-20.87 17.23-24.72 1.93-3.86 3.92-9.5 4.43-12.55 0.52-3.15-0.11-10.29-1.46-16.6-1.37-6.4-4.18-13.87-6.66-17.71-2.36-3.65-6.85-8.59-9.98-10.98-3.13-2.39-7.85-5.21-10.49-6.27-2.85-1.15-10.34-1.88-18.45-1.81-7.51 0.07-15.31 0.62-17.34 1.21z"/> </g> </svg>';
-const BOT_BADGE_SVG = VERIFIED_BADGE_SVG.replace('fill="#43a3dc"', 'fill="#9333ea"');
+const BOT_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="14" height="14"><path fill="#43a3dc" d="M45.2 9.8 C48.2 8.4 51.8 8.4 54.8 9.8 L80.5 18.2 C85 19.7 88 23.9 88 28.7 V45.5 C88 66.8 73.2 83.4 53.8 90.8 C51.3 91.8 48.7 91.8 46.2 90.8 C26.8 83.4 12 66.8 12 45.5 V28.7 C12 23.9 15 19.7 19.5 18.2 Z"/><path fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" d="M36.5 50.5 L46.2 60.2 L67.2 39.2"/></svg>';
 
 const VERIFIED_BADGE_WHITE_SVG = (() => {
   const ds = [...VERIFIED_BADGE_SVG.matchAll(/\bd="([^"]+)"/g)].map((m) => m[1].replace(/^m/, "M"));
@@ -4300,10 +4300,6 @@ const asFakeName = document.getElementById("asFakeName");
 const asFakeCreateBtn = document.getElementById("asFakeCreateBtn");
 const asFakeClearAllBtn = document.getElementById("asFakeClearAllBtn");
 const asFakeList = document.getElementById("asFakeList");
-const asFakeSendRow = document.getElementById("asFakeSendRow");
-const asFakeActiveLabel = document.getElementById("asFakeActiveLabel");
-const asFakeMsg = document.getElementById("asFakeMsg");
-const asFakeSendBtn = document.getElementById("asFakeSendBtn");
 
 let asActiveTab = "overview";
 let asUserFilter = "all";
@@ -5063,11 +5059,11 @@ function refreshFakeList() {
   if (asFakeClearAllBtn) asFakeClearAllBtn.classList.toggle("hide", fakeUsers.size === 0);
   if (!fakeUsers.size) {
     asFakeList.appendChild(el("div", "asEmpty", "No fake users yet. Create one above to test messaging."));
-    asFakeSendRow.classList.add("hide");
     return;
   }
   for (const n of [...fakeUsers].sort()) {
-    const row = el("div", "asFakeItem" + (n === selectedFake ? " active" : ""));
+    const isLoggedAsThis = adminImpersonating && myName === n;
+    const row = el("div", "asFakeItem" + (isLoggedAsThis ? " active" : ""));
     const left = el("div", "asFakeLeft");
     const av = el("span", "asAvatar");
     paintAvatar(av, n);
@@ -5077,7 +5073,6 @@ function refreshFakeList() {
     row.appendChild(left);
 
     const btns = el("div", "asFakeItemBtns");
-    const isLoggedAsThis = adminImpersonating && myName === n;
     const loginB = el("button", "asTextAct", isLoggedAsThis ? "Back to Admin" : "Log in as");
     loginB.type = "button";
     loginB.title = isLoggedAsThis ? "Return to your Admin account" : "Switch into this simulated user to test sending photos, DMs, or bans";
@@ -5086,9 +5081,6 @@ function refreshFakeList() {
       if (isLoggedAsThis) returnToAdminSession();
       else loginAsFakeUser(n);
     });
-    const sendB = el("button", "asTextAct", n === selectedFake ? "Active" : "Send as");
-    sendB.type = "button";
-    sendB.addEventListener("click", (e) => { e.stopPropagation(); selectFake(n); asFakeMsg.focus(); });
     const delB = el("button", "asTextAct danger", "Remove");
     delB.type = "button";
     delB.addEventListener("click", (e) => {
@@ -5097,25 +5089,15 @@ function refreshFakeList() {
       if (adminImpersonating && myName === n) returnToAdminSession();
       socket.send(JSON.stringify({ t: "sysmsg", text: n + " left", presence: "left", ts: Date.now() }));
       fakeUsers.delete(n);
-      if (selectedFake === n) { selectedFake = null; asFakeSendRow.classList.add("hide"); }
+      if (selectedFake === n) selectedFake = null;
       refreshFakeList();
       renderAdminUsers();
     });
     btns.appendChild(loginB);
-    btns.appendChild(sendB);
     btns.appendChild(delB);
     row.appendChild(btns);
-    row.addEventListener("click", () => selectFake(n));
     asFakeList.appendChild(row);
   }
-}
-
-function selectFake(n) {
-  selectedFake = n;
-  if (asFakeActiveLabel) asFakeActiveLabel.textContent = "Posting as " + n;
-  asFakeMsg.placeholder = "Message as " + n + "…";
-  asFakeSendRow.classList.remove("hide");
-  refreshFakeList();
 }
 
 asFakeCreateBtn.addEventListener("click", () => {
@@ -5130,7 +5112,7 @@ asFakeCreateBtn.addEventListener("click", () => {
   socket.send(JSON.stringify({ t: "sysmsg", text: name + " joined", presence: "join", ts: Date.now() }));
   fakeUsers.add(name);
   asFakeName.value = "";
-  selectFake(name);
+  refreshFakeList();
   renderAdminUsers();
 });
 
@@ -5142,7 +5124,6 @@ if (asFakeClearAllBtn) {
       if (r === "ok") {
         fakeUsers.clear();
         selectedFake = null;
-        asFakeSendRow.classList.add("hide");
         refreshFakeList();
         await loadAdminUsers();
         toast("All fake users removed");
@@ -5151,18 +5132,6 @@ if (asFakeClearAllBtn) {
   });
 }
 
-asFakeSendBtn.addEventListener("click", async () => {
-  if (!selectedFake) { toast("Select a fake user first"); return; }
-  const text = asFakeMsg.value.trim();
-  if (!text) { toast("Type a message"); return; }
-  try {
-    const r = await socket.rpc.fakeSay(JSON.stringify({ name: selectedFake, text }));
-    if (r === "ok") asFakeMsg.value = "";
-    else if (r === "rate limited") toast("Too fast — wait a moment");
-    else toast(r === "invalid" ? "Invalid name or message" : "Failed to send");
-  } catch (e) {}
-});
-asFakeMsg.addEventListener("keydown", (e) => { if (e.key === "Enter") asFakeSendBtn.click(); });
 asFakeName.addEventListener("keydown", (e) => { if (e.key === "Enter") asFakeCreateBtn.click(); });
 
 async function loadFakeUsers() {
@@ -5171,7 +5140,7 @@ async function loadFakeUsers() {
     const arr = JSON.parse(await socket.rpc.getFakeUsers(""));
     fakeUsers.clear();
     if (Array.isArray(arr)) for (const n of arr) fakeUsers.add(n);
-    if (selectedFake && !fakeUsers.has(selectedFake)) { selectedFake = null; asFakeSendRow.classList.add("hide"); }
+    if (selectedFake && !fakeUsers.has(selectedFake)) selectedFake = null;
     refreshFakeList();
   } catch (e) {}
 }
@@ -6392,22 +6361,6 @@ function buildDelNote(m) {
   const dnLabel = del.querySelector(".dnLabel");
   dnLabel.textContent = delNoteLabelText(by);
   bubble.appendChild(del);
-  if (isAdmin() && m.orig) {
-    const box = el("div", "delOrig");
-    const or = m.orig;
-    if (or.t === "img") {
-      if (or.url) { const im = el("img", "delOrigImg"); im.src = or.url; im.loading = "lazy"; box.appendChild(im); }
-      if (or.caption) box.appendChild(el("div", "delOrigText", or.caption));
-      box.appendChild(el("div", "delOrigBadge", "Deleted message (admin only)"));
-    } else if (or.t === "voice") {
-      if (or.url) { const au = el("audio", "delOrigAudio"); au.src = or.url; au.controls = true; au.preload = "none"; box.appendChild(au); }
-      box.appendChild(el("div", "delOrigBadge", "Voice message (admin only)"));
-    } else {
-      if (or.text) box.appendChild(el("div", "delOrigText", or.text));
-      box.appendChild(el("div", "delOrigBadge", "Deleted message (admin only)"));
-    }
-    bubble.appendChild(box);
-  }
   bubble.appendChild(tsrowEl(m, mine));
   wrap.appendChild(bubble);
   wireSelection(wrap, bubble, dnMsg);
@@ -6539,19 +6492,17 @@ function nsfwBotSvg() {
     '<defs><mask id="' + id + '">' +
       '<rect x="0" y="0" width="100" height="100" fill="#fff"/>' +
       '<line x1="78.2" y1="21.8" x2="21.8" y2="78.2" stroke="#000" stroke-width="13" stroke-linecap="round"/>' +
-      '<path d="M33.2 51.8 Q38.5 52.6 43.2 51.8 L49.4 59.2" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M42.8 52.2 C43.8 59.5 46.5 67 50.3 74.6" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>' +
-      '<path d="M49.2 53.5 C52.2 58.2 56.8 61.5 62.2 63.2" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>' +
-      '<line x1="65.8" y1="69.8" x2="62.8" y2="74.5" stroke="#000" stroke-width="2.1" stroke-linecap="round"/>' +
-      '<path d="M37.8 27.5 C37.6 35 38.6 43 40.2 49.5" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.42"/>' +
-      '<path d="M47.5 60.5 C51.8 65.5 57.2 69.2 62.5 71" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.52"/>' +
+      '<path d="M34 52.2 Q41.5 54.8 49 51.8" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<path d="M43.2 53.2 C45.8 58.5 46.8 64.2 45.8 69.2" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M48.2 53.5 C51.2 58.2 55.2 61.5 59.2 62.8" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M37.8 27.5 C37.6 35 38.6 43 40.2 49.5" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.4"/>' +
+      '<path d="M48 60.5 C52 65.2 57 68.5 62 70.2" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.48"/>' +
     '</mask></defs>' +
     '<g mask="url(#' + id + ')">' +
-      '<path d="M37.8 24 C34 24 32.6 27.5 33 34.8 C33.4 42 34.3 47.8 35.3 52.2 L43 52.2 L49.4 59.2 C48 52.2 45.6 42.5 44 33 C42.9 26.5 41.2 24 37.8 24 Z" fill="#fcfcfc" fill-opacity="0.86"/>' +
-      '<path d="M33.6 51.8 L43 51.8 C43.8 59.5 46.5 67.2 50.2 75 C43 69.2 36.8 60.5 33.6 51.8 Z" fill="#fcfcfc"/>' +
-      '<path d="M42.8 52.2 L49.4 59.2 L49.4 53.2 C52.8 60.5 58.2 66.8 65.6 70.6 L63.6 73.8 C54.5 72.3 46.8 66.8 42.4 58.2 Z" fill="#fcfcfc"/>' +
-      '<path d="M49 52.5 C53.2 56.2 57.8 59.8 62.2 62.8 C57.2 62.2 52.8 59.8 49.4 56.5 Z" fill="#fcfcfc" fill-opacity="0.78"/>' +
-      '<path d="M65.8 70.5 L67.6 71.7 L65.5 74.4 L63.6 73.6 Z" fill="#fcfcfc" fill-opacity="0.65"/>' +
+      '<path d="M37.8 23.5 C34.2 23.5 32.6 27 33 34.5 C33.4 41.8 34.4 47.8 35.6 52.5 C39.5 54.2 44.5 54.2 48.2 52.2 C46.6 46 44.8 38.8 43.8 32 C42.8 26 41 23.5 37.8 23.5 Z" fill="#fcfcfc" fill-opacity="0.86"/>' +
+      '<path d="M33.8 52 C33.2 50.5 34.8 49.5 36.5 50.3 C40.5 52.2 45 52.2 48.5 50.3 C50 49.5 51.4 50.4 51.8 52 C53.5 58.5 58.5 64.5 64.8 68.5 C66.8 69.8 67.2 72.2 65.6 73.6 C64.2 74.8 61.8 74.8 59.2 74.2 C48.5 71.8 39.8 64.2 34.5 54.5 C33.8 53.3 33.6 52.5 33.8 52 Z" fill="#fcfcfc"/>' +
+      '<path d="M34.2 52.5 C38.5 52.5 42.2 53.8 44.2 57.5 C46.2 61.2 47.2 65.5 46.5 68.2 C45.9 70.4 43.2 70.8 41.2 69 C37.5 65.6 34.8 59.5 33.6 54.2 C33.3 53 33.6 52.5 34.2 52.5 Z" fill="#fcfcfc"/>' +
+      '<path d="M48.5 51.8 C52.8 53.5 57.2 56.5 59.5 59.8 C60.9 61.8 59.6 64.2 57.2 63.8 C53.8 63.2 50.2 60.5 47.8 56.8 C46.8 55.2 47.2 52.5 48.5 51.8 Z" fill="#fcfcfc" fill-opacity="0.82"/>' +
     '</g>' +
     '<circle cx="50" cy="50" r="40" fill="none" stroke="#fcfcfc" stroke-width="8.5"/>' +
     '<line x1="78.2" y1="21.8" x2="21.8" y2="78.2" stroke="#fcfcfc" stroke-width="8.5" stroke-linecap="round"/>' +
