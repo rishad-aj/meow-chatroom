@@ -4587,15 +4587,13 @@ body.dark .pAct:hover { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
    the chat list, and the transition between them is the tap feedback. */
 #backBtn {
   position: relative;
-  --icon-span: 16px;                          /* the size both shapes fill */
+  --icon-span: 16px;
   --bar-thick: 2.6px;
   --cross-len: calc(var(--icon-span) * 1.41421);
   --cap-radius: calc(var(--bar-thick) * 0.5);
   --chevron-len: calc(var(--cross-len) * 0.5 + var(--cap-radius));
-  --lift: calc(var(--chevron-len) * 0.35355); /* bar-centre offset in the arrow */
-  --tip-join: calc(var(--cap-radius) * -1);   /* axial pull that lands the caps on the vertex */
-  --morph-time: .22s;
-  --morph-ease: cubic-bezier(.65, 0, .35, 1);
+  --lift: calc(var(--chevron-len) * 0.35355);
+  --tip-join: calc(var(--cap-radius) * -1);
 }
 #backBtn .abBar {
   position: absolute;
@@ -4609,22 +4607,11 @@ body.dark .pAct:hover { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
   margin-top: calc(var(--bar-thick) * -0.5);
   border-radius: 999px;
   transform-origin: 50% 50%;
-  transition:
-    transform var(--morph-time) var(--morph-ease),
-    width var(--morph-time) var(--morph-ease),
-    margin-left var(--morph-time) var(--morph-ease);
+  transition: none;
 }
 /* arrow: the two bars share their left tip */
 #backBtn .abBarTop { transform: translateY(calc(var(--lift) * -1)) rotate(-45deg) translateX(var(--tip-join)); }
 #backBtn .abBarBottom { transform: translateY(var(--lift)) rotate(45deg) translateX(var(--tip-join)); }
-/* cross: same bars, centred and stretched to fill the box */
-#backBtn.cross { --tip-join: 0px; }
-#backBtn.cross .abBar { --len: var(--cross-len); }
-#backBtn.cross .abBarTop { transform: translateY(0) rotate(-45deg) translateX(var(--tip-join)); }
-#backBtn.cross .abBarBottom { transform: translateY(0) rotate(45deg) translateX(var(--tip-join)); }
-@media (prefers-reduced-motion: reduce) {
-  #backBtn .abBar { transition-duration: .01ms !important; }
-}
 #backBadge {
   position: absolute; top: 2px; right: 1px; min-width: 17px; height: 17px;
   padding: 0 4px; border-radius: 999px; background: #ef4444; color: #fff;
@@ -4821,14 +4808,43 @@ body.dark .clpSub { color: #8e8e93; }
 #chatPromoClose:hover { background: rgba(128, 128, 128, 0.16); color: #111; }
 body.dark #chatPromoClose:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 #peopleScroll {
-  flex: 1; overflow-y: auto; overscroll-behavior: contain;
-  padding: 0 0 14px; background: transparent;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: transparent;
+}
+#peopleList {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  transform: translate3d(var(--folder-tx, 0%), 0, 0);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+#peopleList.noAnim {
+  transition: none !important;
+}
+.peopleFolderPane {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 0 0 calc(92px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
   scrollbar-width: thin;
   scrollbar-color: rgba(142, 142, 147, 0.35) transparent;
 }
-#peopleScroll::-webkit-scrollbar { width: 5px; }
-#peopleScroll::-webkit-scrollbar-track { background: transparent; }
-#peopleScroll::-webkit-scrollbar-thumb { background: rgba(142, 142, 147, 0.32); border-radius: 999px; }
+.peopleFolderPane::-webkit-scrollbar { width: 5px; }
+.peopleFolderPane::-webkit-scrollbar-track { background: transparent; }
+.peopleFolderPane::-webkit-scrollbar-thumb { background: rgba(142, 142, 147, 0.32); border-radius: 999px; }
 .pSection {
   padding: 10px 18px 4px; font-size: 11px; font-weight: 600;
   letter-spacing: 0.3px; color: #8a94a0;
@@ -5246,7 +5262,82 @@ body.dark .msg.out .tsrow .dmSeenTick:not(.seen) svg { color: #b0a2e4; }
 
 @media (max-width: 819px) {
   body { height: var(--vvh, 100dvh); }
-  #app.peopleMode #topbar { display: none; }
+  #app {
+    overflow: hidden;
+    --people-tx: -100%;
+    --chat-tx: 0%;
+    --people-bt-tx: -100vw;
+  }
+  #app.peopleMode {
+    --people-tx: 0%;
+    --chat-tx: 100%;
+    --people-bt-tx: 0px;
+  }
+  #peopleScreen,
+  #peopleScreen.hide {
+    position: absolute;
+    inset: 0;
+    z-index: 42;
+    display: flex !important;
+    transform: translate3d(var(--people-tx, -100%), 0, 0);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  #app.peopleMode #peopleScreen {
+    pointer-events: auto;
+  }
+  #app:not(.peopleMode) #peopleScreen {
+    pointer-events: none;
+  }
+  #topbar,
+  #adminImpBar,
+  #pinnedBar,
+  #stickyDateWrap,
+  #scrollCtn,
+  #dmScrollCtn,
+  #composeBar,
+  #scrollDownBtn,
+  #unreadChipBtn {
+    transform: translate3d(var(--chat-tx, 0%), 0, 0);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  #app.peopleMode #topbar,
+  #app.peopleMode #adminImpBar,
+  #app.peopleMode #pinnedBar,
+  #app.peopleMode #stickyDateWrap,
+  #app.peopleMode #scrollCtn,
+  #app.peopleMode #dmScrollCtn,
+  #app.peopleMode #composeBar,
+  #app.peopleMode #scrollDownBtn,
+  #app.peopleMode #unreadChipBtn {
+    pointer-events: none;
+  }
+  #bottomMenu {
+    transform: translate3d(calc(-50% + var(--people-bt-tx, 0px)), 0, 0);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), left 0.2s ease, width 0.2s ease, bottom 0.2s ease, opacity 0.16s ease;
+  }
+  #app.settingsOpen #bottomMenu,
+  #app.profileOpen #bottomMenu {
+    transform: translate3d(-50%, 0, 0);
+    pointer-events: auto;
+  }
+  #app:not(.peopleMode):not(.settingsOpen):not(.profileOpen) #bottomMenu {
+    pointer-events: none;
+  }
+  #app.swipingPage #peopleScreen,
+  #app.swipingPage #topbar,
+  #app.swipingPage #adminImpBar,
+  #app.swipingPage #pinnedBar,
+  #app.swipingPage #stickyDateWrap,
+  #app.swipingPage #scrollCtn,
+  #app.swipingPage #dmScrollCtn,
+  #app.swipingPage #composeBar,
+  #app.swipingPage #scrollDownBtn,
+  #app.swipingPage #unreadChipBtn,
+  #app.swipingPage #bottomMenu {
+    transition: none !important;
+  }
   #composeBar { padding-bottom: calc(11px + env(safe-area-inset-bottom, 0px)); }
   #app.panel-open #composeBar { padding-bottom: 9px; }
   #emojiPanel, #gifPanel { padding-bottom: env(safe-area-inset-bottom, 0px); }

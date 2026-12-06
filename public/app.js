@@ -1001,18 +1001,63 @@ if (chatListPromo) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openProfileFromPromo(); }
   });
 }
+const FOLDER_ORDER = ["all", "private", "room"];
+function folderIndex(f) {
+  const idx = FOLDER_ORDER.indexOf(f);
+  return idx >= 0 ? idx : 0;
+}
+function ensureFolderPanes() {
+  if (!peopleListEl) return null;
+  let paneAll = peopleListEl.querySelector('.peopleFolderPane[data-folder="all"]');
+  let panePrivate = peopleListEl.querySelector('.peopleFolderPane[data-folder="private"]');
+  let paneRoom = peopleListEl.querySelector('.peopleFolderPane[data-folder="room"]');
+  if (!paneAll || !panePrivate || !paneRoom) {
+    peopleListEl.textContent = "";
+    paneAll = el("div", "peopleFolderPane");
+    paneAll.dataset.folder = "all";
+    panePrivate = el("div", "peopleFolderPane");
+    panePrivate.dataset.folder = "private";
+    paneRoom = el("div", "peopleFolderPane");
+    paneRoom.dataset.folder = "room";
+    peopleListEl.appendChild(paneAll);
+    peopleListEl.appendChild(panePrivate);
+    peopleListEl.appendChild(paneRoom);
+  }
+  return { all: paneAll, private: panePrivate, room: paneRoom };
+}
+function syncFolderPager(animate) {
+  if (!peopleListEl) return;
+  const idx = folderIndex(activeFolder);
+  if (!animate) peopleListEl.classList.add("noAnim");
+  peopleListEl.style.setProperty("--folder-tx", (-idx * 100) + "%");
+  if (!animate) {
+    void peopleListEl.offsetWidth;
+    peopleListEl.classList.remove("noAnim");
+  }
+}
+function setActiveFolder(nextFolder, animate) {
+  const f = FOLDER_ORDER.includes(nextFolder) ? nextFolder : "all";
+  const changed = f !== activeFolder;
+  activeFolder = f;
+  if (chatFoldersEl) {
+    chatFoldersEl.querySelectorAll(".cfTab").forEach((t) => {
+      const on = (t.dataset.folder || "all") === activeFolder;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+  syncFolderIndicator(!!animate);
+  syncFolderPager(!!animate);
+  if (changed && (!peopleListEl || !peopleListEl.querySelector(".peopleFolderPane"))) {
+    renderPeopleList(!!animate);
+  }
+}
 if (chatFoldersEl) {
   chatFoldersEl.querySelectorAll(".cfTab").forEach((tab) => {
     tab.addEventListener("click", () => {
       const f = tab.dataset.folder || "all";
       if (f === activeFolder) return;
-      activeFolder = f;
-      chatFoldersEl.querySelectorAll(".cfTab").forEach((t) => {
-        const on = (t.dataset.folder || "all") === activeFolder;
-        t.classList.toggle("active", on);
-        t.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      renderPeopleList(true);
+      setActiveFolder(f, true);
     });
   });
 }
@@ -1152,9 +1197,12 @@ function setRoomTitle(t) {
 }
 // One place decides what the header shows, because both the avatar area and the
 // two title buttons are shared between the room and a private chat.
+let lastMobileChat = { mode: "room", peer: "" };
+
 function applyHeader() {
-  if (convo.mode === "dm") {
-    const peer = convo.peer;
+  const dmPeer = convo.mode === "dm" ? convo.peer : (convo.mode === "people" && !isDesk() && dmMessagesEl && dmMessagesEl.dataset.peer ? dmMessagesEl.dataset.peer : "");
+  if (dmPeer) {
+    const peer = dmPeer;
     chatTitle.textContent = peer;
     const url = pfpFor(peer);
     avatar.style.background = avatarBg(peer);
@@ -1185,7 +1233,7 @@ function applyHeader() {
       titleEditBtn.classList.remove("hide");
     }
   }
-  appHost.classList.toggle("dmMode", convo.mode === "dm");
+  appHost.classList.toggle("dmMode", !!dmPeer);
   syncBackIcon();
 }
 function retargetTailObserver() {
@@ -1251,7 +1299,7 @@ function dmHostFor(peer) {
 // the room (which stays alive behind a private chat) and every stashed thread -
 // so lookups by id keep working for messages that are merely off screen.
 function msgContainers() {
-  const list = [messagesEl, roomMessagesEl];
+  const list = [messagesEl, roomMessagesEl, dmMessagesEl];
   for (const h of dmDom.values()) list.push(h);
   return list;
 }
@@ -1476,11 +1524,12 @@ function renderPeopleList(animateTabs) {
   updateFolderBadges();
   if (animateTabs) {
     syncFolderIndicator(true);
+    syncFolderPager(true);
   } else {
+    syncFolderPager(false);
     requestAnimationFrame(() => syncFolderIndicator(false));
   }
 
-  const frag = document.createDocumentFragment();
   if (isDesk()) {
     peopleTitleEl.textContent = "Chats";
     peopleSubEl.textContent = onlineCount === 1 ? "1 online" : onlineCount + " online";
@@ -1490,53 +1539,57 @@ function renderPeopleList(animateTabs) {
   }
 
   const roomMatches = !q || roomTitleText.toLowerCase().indexOf(q) !== -1;
+  const panes = ensureFolderPanes();
+  if (!panes) return;
 
-  if (activeFolder === "private") {
-    if (!allowed) {
-      frag.appendChild(el("div", "pEmpty", myName ? "Private chat is for verified users only." : "Connecting…"));
-    } else {
-      for (const peer of chats) frag.appendChild(personRow(peer, byPeer.get(peer)));
-      for (const peer of fresh) frag.appendChild(personRow(peer, null));
-      if (!chats.length && !fresh.length) {
-        frag.appendChild(el("div", "pEmpty", q ? "No private chats match that search" : "No private chats yet.\nVerified people appear here when online."));
-      }
-    }
-    peopleListEl.replaceChildren(frag);
-    return;
-  }
-
-  if (activeFolder === "room") {
-    if (roomMatches) {
-      frag.appendChild(roomRow());
-    } else {
-      frag.appendChild(el("div", "pEmpty", "No room matches that search"));
-    }
-    peopleListEl.replaceChildren(frag);
-    return;
-  }
-
-  // Default "all" folder: pinned Room card at top, followed seamlessly by chats
-  // and online verified contacts (matching the clean Telegram list rhythm).
+  // 1. "all" folder pane: pinned Room card at top, followed by chats & online verified contacts
+  const fragAll = document.createDocumentFragment();
   if (roomMatches) {
-    frag.appendChild(roomRow());
+    fragAll.appendChild(roomRow());
   }
   if (!allowed) {
-    if (!q) frag.appendChild(el("div", "pEmpty", myName ? "Private chats are available for verified users." : "Connecting…"));
-    else if (!roomMatches) frag.appendChild(el("div", "pEmpty", "No chats match that search"));
-    peopleListEl.replaceChildren(frag);
-    return;
+    if (!q) fragAll.appendChild(el("div", "pEmpty", myName ? "Private chats are available for verified users." : "Connecting…"));
+    else if (!roomMatches) fragAll.appendChild(el("div", "pEmpty", "No chats match that search"));
+  } else {
+    for (const peer of chats) fragAll.appendChild(personRow(peer, byPeer.get(peer)));
+    for (const peer of fresh) fragAll.appendChild(personRow(peer, null));
+    if (pending.length) {
+      fragAll.appendChild(el("div", "pSection", "Not verified"));
+      for (const peer of pending) fragAll.appendChild(pendingRow(peer));
+    }
+    if (!roomMatches && !chats.length && !fresh.length && !pending.length) {
+      fragAll.appendChild(el("div", "pEmpty", q ? "No chats match that search" : "No one else is here right now.\nPeople appear the moment they join."));
+    }
   }
-  for (const peer of chats) frag.appendChild(personRow(peer, byPeer.get(peer)));
-  for (const peer of fresh) frag.appendChild(personRow(peer, null));
-  // Admin-only moderation sections stay clearly separated below conversations.
-  if (pending.length) {
-    frag.appendChild(el("div", "pSection", "Not verified"));
-    for (const peer of pending) frag.appendChild(pendingRow(peer));
+  const stAll = panes.all.scrollTop;
+  panes.all.replaceChildren(fragAll);
+  panes.all.scrollTop = stAll;
+
+  // 2. "private" folder pane
+  const fragPrivate = document.createDocumentFragment();
+  if (!allowed) {
+    fragPrivate.appendChild(el("div", "pEmpty", myName ? "Private chat is for verified users only." : "Connecting…"));
+  } else {
+    for (const peer of chats) fragPrivate.appendChild(personRow(peer, byPeer.get(peer)));
+    for (const peer of fresh) fragPrivate.appendChild(personRow(peer, null));
+    if (!chats.length && !fresh.length) {
+      fragPrivate.appendChild(el("div", "pEmpty", q ? "No private chats match that search" : "No private chats yet.\nVerified people appear here when online."));
+    }
   }
-  if (!roomMatches && !chats.length && !fresh.length && !pending.length) {
-    frag.appendChild(el("div", "pEmpty", q ? "No chats match that search" : "No one else is here right now.\nPeople appear the moment they join."));
+  const stPrivate = panes.private.scrollTop;
+  panes.private.replaceChildren(fragPrivate);
+  panes.private.scrollTop = stPrivate;
+
+  // 3. "room" folder pane
+  const fragRoom = document.createDocumentFragment();
+  if (roomMatches) {
+    fragRoom.appendChild(roomRow());
+  } else {
+    fragRoom.appendChild(el("div", "pEmpty", "No room matches that search"));
   }
-  peopleListEl.replaceChildren(frag);
+  const stRoom = panes.room.scrollTop;
+  panes.room.replaceChildren(fragRoom);
+  panes.room.scrollTop = stRoom;
 }
 
 let _refreshPeopleBusy = false;
@@ -1601,20 +1654,30 @@ async function refreshPeople() {
 }
 
 function openPeople() {
+  const prevMode = convo.mode;
+  const prevPeer = convo.peer;
+  if (prevMode === "dm" && prevPeer) {
+    lastMobileChat = { mode: "dm", peer: prevPeer };
+  } else if (prevMode === "room") {
+    lastMobileChat = { mode: "room", peer: "" };
+  }
   stickyHideNow();
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   if (selectionMode) endSelection();
   if (editingMsg) cancelEdit();
   if (replyToMsg) clearReply();
-  leaveDm();
+  if (isDesk()) leaveDm();
   convo = { mode: "people", peer: "" };
   peopleOpen = true;
   messagesEl = roomMessagesEl;
   scrollCtnEl = roomScrollCtn;
+  retargetTailObserver();
   setPeopleScreenVisible(true);
-  roomScrollCtn.classList.add("hide");
-  dmScrollEl.classList.add("hide");
-  composeBar.classList.add("hide");
+  if (isDesk() || (!dmMessagesEl.dataset.peer && prevMode !== "dm")) {
+    dmScrollEl.classList.add("hide");
+    roomScrollCtn.classList.remove("hide");
+  }
+  composeBar.classList.remove("hide");
   unreadChipBtn.classList.add("hide");
   scrollDownBtn.classList.add("hide");
   closeEmojiPanel();
@@ -1627,6 +1690,7 @@ function openPeople() {
 }
 
 async function showRoom() {
+  lastMobileChat = { mode: "room", peer: "" };
   stickyHideNow();
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   if (selectionMode) endSelection();
@@ -1676,8 +1740,7 @@ async function showRoom() {
 // Park the open thread (DOM included) so coming back is instant and keeps its
 // reactions, scroll position and buttons wired.
 function leaveDm() {
-  if (convo.mode !== "dm") return;
-  const peer = convo.peer;
+  const peer = (convo.mode === "dm" && convo.peer) ? convo.peer : (dmMessagesEl && dmMessagesEl.dataset.peer ? dmMessagesEl.dataset.peer : "");
   if (!peer) return;
   dmScrollTops.set(peer, dmScrollEl.scrollTop);
   const hold = dmHostFor(peer);
@@ -1903,6 +1966,7 @@ async function openDm(name) {
   if (!peer || peer === myName) return;
   if (!canDm(peer)) return;
   if (convo.mode === "dm" && convo.peer === peer) return;
+  lastMobileChat = { mode: "dm", peer };
   stickyHideNow();
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   if (selectionMode) endSelection();
@@ -2116,7 +2180,7 @@ function handleDm(m) {
   }
   if (m.ev === "delete") { dropDmLocal(peer); return; }
   const active = convo.mode === "dm" && convo.peer === peer;
-  const host = active ? dmMessagesEl : (dmDom.get(peer) || null);
+  const host = (active || (dmMessagesEl && dmMessagesEl.dataset.peer === peer)) ? dmMessagesEl : (dmDom.get(peer) || null);
   if (m.ev === "del") {
     const mts = m.mts != null ? Number(m.mts) : null;
     const n = host ? findMsgDomIn(host, String(m.id || ""), m.from || null, mts) : null;
@@ -2219,12 +2283,22 @@ function askDeleteDm(peer) {
 }
 function dropDmLocal(peer) {
   const active = convo.mode === "dm" && convo.peer === peer;
-  if (active) {
+  const mounted = dmMessagesEl && dmMessagesEl.dataset.peer === peer;
+  if (active || mounted) {
     msgByWrapCleanup(dmMessagesEl);
     dmMessagesEl.textContent = "";
     delete dmMessagesEl.dataset.peer;
-    convo = { mode: "people", peer: "" };
-    if (selectionMode) endSelection();
+    if (lastMobileChat.mode === "dm" && lastMobileChat.peer === peer) {
+      lastMobileChat = { mode: "room", peer: "" };
+    }
+    dmScrollEl.classList.add("hide");
+    roomScrollCtn.classList.remove("hide");
+    if (active) {
+      convo = { mode: "people", peer: "" };
+      if (selectionMode) endSelection();
+    } else {
+      applyHeader();
+    }
   }
   const hold = dmDom.get(peer);
   if (hold) { msgByWrapCleanup(hold); hold.textContent = ""; }
@@ -2250,6 +2324,15 @@ function pruneDmToVerified() {
   if (kept.length !== dmThreads.length) { dmThreads = kept; changed = true; }
   for (const k of Object.keys(dmUnreadMap)) if (!canDm(k)) { delete dmUnreadMap[k]; changed = true; }
   if (changed) { saveDmUnread(); updateBackBadge(); }
+  if (lastMobileChat.mode === "dm" && !canDm(lastMobileChat.peer)) {
+    lastMobileChat = { mode: "room", peer: "" };
+  }
+  if (dmMessagesEl && dmMessagesEl.dataset.peer && !canDm(dmMessagesEl.dataset.peer) && convo.mode !== "dm") {
+    leaveDm();
+    dmScrollEl.classList.add("hide");
+    roomScrollCtn.classList.remove("hide");
+    applyHeader();
+  }
   // A private chat that is open right now and just lost its verification is
   // closed rather than left sitting on screen.
   if (convo.mode === "dm" && !canDm(convo.peer)) { convo = { mode: "room", peer: "" }; openPeople(); }
@@ -2294,7 +2377,7 @@ deskMQ.addEventListener("change", applyLayoutMode);
    put instead of springing back. Driven from applyHeader, so any path that
    changes `convo.mode` keeps the icon in step. */
 function syncBackIcon() {
-  backBtn.classList.toggle("cross", convo.mode === "people");
+  backBtn.classList.remove("cross");
 }
 backBtn.addEventListener("click", () => {
   if (convo.mode === "dm") { openPeople(); return; }
@@ -4059,8 +4142,11 @@ function wireReply(wrap, bubble, m) {
   let startX = 0, startY = 0, swiping = false, claimed = false, dx = 0;
   wrap.addEventListener("touchstart", (e) => {
     if (selectionMode) return;
-    startX = e.touches[0].clientX;
-    startY = e.touches[0].clientY;
+    const t0 = e.touches && e.touches[0];
+    if (!t0) return;
+    if (!isDesk() && (t0.clientX <= 44 || !(e.target && e.target.closest && e.target.closest(".bubble")))) return;
+    startX = t0.clientX;
+    startY = t0.clientY;
     swiping = true;
     claimed = false;
     dx = 0;
@@ -4090,6 +4176,197 @@ function wireReply(wrap, bubble, m) {
     wrap.style.transform = "";
   });
 }
+
+(function wireMobilePageSwipe() {
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let tracking = false;
+  let claimed = false;
+  let dir = ""; // "toPeople" | "toChat" | "folder"
+  let inFolderArea = false;
+  let startFolderIdx = 0;
+  let lastDx = 0;
+
+  function canSwipePage(target, x) {
+    if (selectionMode) return "";
+    if (!interactionReady()) return "";
+    if (settingsPage && !settingsPage.classList.contains("hide")) return "";
+    if (profilePage && !profilePage.classList.contains("hide")) return "";
+    if (adminSide && adminSide.classList.contains("open")) return "";
+    if (lightbox && !lightbox.classList.contains("hide")) return "";
+    if (target && target.closest && target.closest(".modal, #ctxMenu, #rxBar, #rxFullPicker, #emojiPanel, #gifPanel, #adminSide")) return "";
+    const onFolderScroll = !!(target && target.closest && target.closest("#peopleScroll"));
+    if (isDesk()) {
+      return onFolderScroll ? "folder" : "";
+    }
+    if (convo.mode === "room" || convo.mode === "dm") {
+      if (x > 44 && target && target.closest && target.closest(".bubble, #composeBar, #pinnedBar, #msgSearchBar")) return "";
+      return "toPeople";
+    }
+    if (convo.mode === "people") {
+      if (target && target.closest && target.closest("#chatFolders, #convoFilter, #bottomMenu")) return "";
+      return onFolderScroll ? "peopleArea" : "toChat";
+    }
+    return "";
+  }
+
+  function clearInlineSwipeVars() {
+    appHost.classList.remove("swipingPage");
+    appHost.style.removeProperty("--people-tx");
+    appHost.style.removeProperty("--chat-tx");
+    appHost.style.removeProperty("--people-bt-tx");
+    if (peopleListEl) peopleListEl.classList.remove("noAnim");
+    if (cfIndicator) cfIndicator.classList.remove("noAnim");
+  }
+
+  function updateFolderIndicatorDrag(fractionalIdx) {
+    if (!chatFoldersEl || !cfIndicator) return;
+    const tabs = chatFoldersEl.querySelectorAll(".cfTab");
+    if (!tabs || tabs.length < 3) return;
+    const clamped = Math.max(0, Math.min(tabs.length - 1, fractionalIdx));
+    const i0 = Math.floor(clamped);
+    const i1 = Math.min(tabs.length - 1, i0 + 1);
+    const t = clamped - i0;
+    const tab0 = tabs[i0];
+    const tab1 = tabs[i1];
+    if (!tab0 || !tab1 || !tab0.offsetWidth) return;
+    const left = tab0.offsetLeft + (tab1.offsetLeft - tab0.offsetLeft) * t;
+    const width = tab0.offsetWidth + (tab1.offsetWidth - tab0.offsetWidth) * t;
+    cfIndicator.classList.add("noAnim");
+    cfIndicator.style.width = width.toFixed(1) + "px";
+    cfIndicator.style.transform = "translateX(" + left.toFixed(1) + "px)";
+    cfIndicator.style.opacity = "1";
+  }
+
+  appHost.addEventListener("touchstart", (e) => {
+    if (!e.touches || e.touches.length !== 1) {
+      tracking = false;
+      return;
+    }
+    const t0 = e.touches[0];
+    const modeDir = canSwipePage(e.target, t0.clientX);
+    if (!modeDir) {
+      tracking = false;
+      return;
+    }
+    startX = t0.clientX;
+    startY = t0.clientY;
+    startTime = Date.now();
+    tracking = true;
+    claimed = false;
+    dir = modeDir;
+    inFolderArea = modeDir === "peopleArea" || modeDir === "folder";
+    startFolderIdx = folderIndex(activeFolder);
+    lastDx = 0;
+  }, { passive: true });
+
+  appHost.addEventListener("touchmove", (e) => {
+    if (!tracking || !e.touches || !e.touches[0]) return;
+    const t0 = e.touches[0];
+    const dx = t0.clientX - startX;
+    const dy = t0.clientY - startY;
+    if (!claimed) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+        tracking = false;
+        return;
+      }
+      if (Math.abs(dx) <= 12 || Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        return;
+      }
+      if (dir === "toPeople" && dx > 12) {
+        claimed = true;
+        appHost.classList.add("swipingPage");
+        renderPeopleList();
+      } else if (dir === "toChat" && dx < -12) {
+        claimed = true;
+        appHost.classList.add("swipingPage");
+      } else if (inFolderArea) {
+        if (dx < 0 && startFolderIdx < FOLDER_ORDER.length - 1) {
+          dir = "folder";
+          claimed = true;
+          if (peopleListEl) peopleListEl.classList.add("noAnim");
+        } else if (dx > 0 && startFolderIdx > 0) {
+          dir = "folder";
+          claimed = true;
+          if (peopleListEl) peopleListEl.classList.add("noAnim");
+        } else if (dx < 0 && startFolderIdx === FOLDER_ORDER.length - 1 && !isDesk()) {
+          dir = "toChat";
+          claimed = true;
+          appHost.classList.add("swipingPage");
+        } else {
+          tracking = false;
+          return;
+        }
+      } else {
+        return;
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+    lastDx = dx;
+    const vw = Math.max(1, appHost.clientWidth || window.innerWidth || 360);
+    if (dir === "toPeople") {
+      const clamped = Math.max(0, Math.min(vw, dx));
+      const p = clamped / vw;
+      appHost.style.setProperty("--chat-tx", (p * 100).toFixed(2) + "%");
+      appHost.style.setProperty("--people-tx", ((p - 1) * 100).toFixed(2) + "%");
+      appHost.style.setProperty("--people-bt-tx", ((p - 1) * vw).toFixed(1) + "px");
+    } else if (dir === "toChat") {
+      const clamped = Math.max(-vw, Math.min(0, dx));
+      const p = (-clamped) / vw;
+      appHost.style.setProperty("--people-tx", (-p * 100).toFixed(2) + "%");
+      appHost.style.setProperty("--chat-tx", ((1 - p) * 100).toFixed(2) + "%");
+      appHost.style.setProperty("--people-bt-tx", (-p * vw).toFixed(1) + "px");
+    } else if (dir === "folder" && peopleListEl) {
+      const pw = Math.max(1, peopleListEl.clientWidth || vw);
+      const fracIdx = Math.max(0, Math.min(FOLDER_ORDER.length - 1, startFolderIdx - dx / pw));
+      peopleListEl.style.setProperty("--folder-tx", (-fracIdx * 100).toFixed(2) + "%");
+      updateFolderIndicatorDrag(fracIdx);
+    }
+  }, { passive: false });
+
+  function finishSwipe(cancelled) {
+    if (!tracking) return;
+    const wasClaimed = claimed;
+    const curDir = dir;
+    const dx = lastDx;
+    const elapsed = Math.max(1, Date.now() - startTime);
+    tracking = false;
+    claimed = false;
+    if (!wasClaimed) return;
+    const vw = Math.max(1, appHost.clientWidth || window.innerWidth || 360);
+    const velocity = Math.abs(dx) / elapsed;
+    clearInlineSwipeVars();
+    if (curDir === "folder") {
+      const pw = Math.max(1, (peopleListEl && peopleListEl.clientWidth) || vw);
+      let nextIdx = startFolderIdx;
+      if (!cancelled && (Math.abs(dx) > pw * 0.18 || (Math.abs(dx) > 24 && velocity > 0.3))) {
+        nextIdx = dx < 0
+          ? Math.min(FOLDER_ORDER.length - 1, startFolderIdx + 1)
+          : Math.max(0, startFolderIdx - 1);
+      }
+      setActiveFolder(FOLDER_ORDER[nextIdx], true);
+      return;
+    }
+    if (cancelled) return;
+    if (curDir === "toPeople") {
+      if (dx > vw * 0.22 || (dx > 28 && velocity > 0.35)) {
+        openPeople();
+      }
+    } else if (curDir === "toChat") {
+      if (-dx > vw * 0.22 || (-dx > 28 && velocity > 0.35)) {
+        if (lastMobileChat.mode === "dm" && lastMobileChat.peer && canDm(lastMobileChat.peer)) {
+          openDm(lastMobileChat.peer);
+        } else {
+          showRoom();
+        }
+      }
+    }
+  }
+
+  appHost.addEventListener("touchend", () => finishSwipe(false));
+  appHost.addEventListener("touchcancel", () => finishSwipe(true));
+})();
 
 replyCloseBtn.addEventListener("click", clearReply);
 replyQuoteBox.addEventListener("click", () => scrollToMsgId(replyToMsg));
@@ -12781,7 +13058,7 @@ function syncBottomMenu() {
   const settingsOn = !!(settingsPage && !settingsPage.classList.contains("hide"));
   const profileOn = !!(profilePage && !profilePage.classList.contains("hide"));
   const profileOwn = profileOn && isProfileOwnTarget(profileTarget);
-  const visible = profileOwn || (!profileOn && (settingsOn || isDesk() || peopleOpen));
+  const visible = profileOwn || (!profileOn && (settingsOn || isDesk() || peopleOpen || !isDesk()));
   bottomMenu.classList.toggle("hide", !visible);
   appHost.classList.toggle("settingsOpen", settingsOn);
   appHost.classList.toggle("profileOpen", profileOwn);
@@ -12844,8 +13121,8 @@ if (bmChatsBtn) {
       if (hadVal) renderPeopleList();
     }
     if (!isDesk() && !peopleOpen) openPeople();
-    const ps = document.getElementById("peopleScroll");
-    if (ps) ps.scrollTo({ top: 0, behavior: "smooth" });
+    const activePane = peopleListEl && peopleListEl.querySelector('.peopleFolderPane[data-folder="' + activeFolder + '"]');
+    if (activePane) activePane.scrollTo({ top: 0, behavior: "smooth" });
     syncBottomMenu();
   });
 }
@@ -12861,8 +13138,8 @@ if (bmSearchBtn) {
     if (profilePage && !profilePage.classList.contains("hide")) closeProfilePage(true);
     if (settingsPage && !settingsPage.classList.contains("hide")) closeSettingsPage();
     if (!isDesk() && !peopleOpen) openPeople();
-    const ps = document.getElementById("peopleScroll");
-    if (ps) ps.scrollTop = 0;
+    const activePane = peopleListEl && peopleListEl.querySelector('.peopleFolderPane[data-folder="' + activeFolder + '"]');
+    if (activePane) activePane.scrollTop = 0;
     if (peopleSearchInput) {
       peopleSearchInput.readOnly = false;
       filterUserTyped = true;
