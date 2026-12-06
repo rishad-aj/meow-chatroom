@@ -6390,6 +6390,7 @@ function buildDelNote(m) {
   wrap.appendChild(bubble);
   wireSelection(wrap, bubble, dnMsg);
   wireReply(wrap, bubble, dnMsg);
+  scheduleLongSync(bubble);
   return wrap;
 }
 

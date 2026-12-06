@@ -989,22 +989,41 @@ body.dark #pinnedBar #pinUnpinBtn:hover { background: rgba(255, 255, 255, 0.09);
   height: 13px;
 }
 .delnoteText {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   color: #8a929c;
   font-style: italic;
   font-size: 14px;
+  line-height: 1.38;
 }
-.delnoteText svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.85; }
+.delnoteText svg {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  vertical-align: -2.5px;
+  margin-right: 6px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.delnoteText .dnLabel {
+  vertical-align: baseline;
+}
 .rqText.rqDelnote {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
   color: #8a929c;
   font-style: italic;
 }
-.rqText.rqDelnote svg { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.85; }
+.rqText.rqDelnote svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.rqText.rqDelnote span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .delOrig { margin-top: 6px; padding: 8px 10px; border: 1px dashed #c3cad2; border-radius: 8px; background: rgba(127,143,158,0.08); }
 .delOrigText { font-size: 14px; color: #5b6570; white-space: pre-wrap; word-break: break-word; }
 .delOrigImg { max-width: 200px; max-height: 200px; border-radius: 8px; display: block; margin-bottom: 6px; opacity: 0.75; }
