@@ -492,6 +492,7 @@ SupaSocket.prototype._emit = function (obj) {
     else if (obj && obj.t === "icon") metaInvalidate("icon");
     else if (obj && (obj.t === "verified" || obj.t === "unverified")) metaInvalidate("verified");
     else if (obj && (obj.t === "pin" || obj.t === "unpin")) metaInvalidate("pinned");
+    else if (obj && (obj.t === "del" || obj.t === "delnote")) metaInvalidate("deleted");
     else if (obj && obj.t === "react") { metaInvalidate("rx"); metaInvalidate("rxnames"); }
     else if (obj && obj.t === "dm") {
       dmRowsInvalidate();
@@ -908,6 +909,34 @@ SupaSocket.prototype.send = function (str) {
     self._broad({ t: "edit", id: String(m.id || ""), text: String(m.text || "").slice(0, 500), from: m.from || self._myName, mts: m.ts != null ? Number(m.ts) : null, ts: now });
   } else if (m.t === "del") {
     var silent = m.silent === true;
+    if (m.snap && typeof m.snap === "object" && (m.realFrom || m.from)) {
+      var delAuthor = String(m.realFrom || m.from).trim().slice(0, 20);
+      var delBy = String(m.by || self._myName || "").trim().slice(0, 24);
+      var delTs = m.ts != null ? Number(m.ts) : now;
+      var rec = {
+        ts: delTs,
+        at: now,
+        from: delAuthor,
+        by: delBy,
+        self: !m.by && delAuthor.toLowerCase() === String(self._myName || "").toLowerCase(),
+        t: m.snap.t || "chat",
+        text: String(m.snap.text || "").slice(0, 500),
+        url: String(m.snap.url || "").slice(0, 500),
+        caption: String(m.snap.caption || "").slice(0, 500),
+        dur: Number(m.snap.dur) || 0,
+        size: Number(m.snap.size) || 0
+      };
+      metaGet("deleted", []).then(function (d) {
+        var arr = Array.isArray(d) ? d : [];
+        var key = rec.from + "|" + rec.ts;
+        var exists = arr.some(function (x) { return x && (x.from + "|" + x.ts) === key; });
+        if (!exists) {
+          arr.unshift(rec);
+          if (arr.length > 300) arr.length = 300;
+          metaSet("deleted", arr);
+        }
+      }).catch(function () {});
+    }
     if (!silent) {
       self._broad({ t: "delnote", id: String(m.id || ""), from: m.from || null, mts: m.ts != null ? Number(m.ts) : null, ts: now, orig: (m.snap && typeof m.snap === "object") ? m.snap : null, by: m.by || self._myName });
     } else {
@@ -951,7 +980,7 @@ SupaSocket.prototype.send = function (str) {
       if (effPres === "join") { if (nm && fake.indexOf(nm) === -1) fake.push(nm); }
       else if (effPres === "left") { fake = fake.filter(function (x) { return x !== nm; }); }
       metaSet("fake", fake).then(function () {
-        self._applySimPresence(effPres, nm);
+        if (self._simHidden) delete self._simHidden[self._normName(nm)];
         self._broad({ t: "system", text: txt, fake: true, presence: effPres, target: nm, ts: now });
         self._presence();
       });
@@ -1446,6 +1475,7 @@ SupaSocket.prototype.rpc.getFakeUsers = function () {
 SupaSocket.prototype.rpc.clearFakeUsers = function () {
   var self = this;
   if (self._myName !== ADMIN_NAME && !self._adminImpersonating) return Promise.resolve("admin only");
+  self._simAdded = {};
   return metaSet("fake", []).then(function () {
     self._presence();
     return "ok";
@@ -1533,6 +1563,7 @@ SupaSocket.prototype.rpc.banUser = function (data) {
         } catch (e) {}
         return Promise.all([
           metaGet("fake", []).then(function (fake) {
+            if (self._simAdded) delete self._simAdded[self._normName(target)];
             fake = Array.isArray(fake) ? fake.filter(function (x) { return x !== target; }) : [];
             return metaSet("fake", fake);
           }),
@@ -1577,9 +1608,10 @@ SupaSocket.prototype.rpc.removeFakeUser = function (data) {
   var target = String((d && d.name) || data || "").trim().slice(0, 20);
   if (!target) return Promise.resolve("invalid");
   return metaGet("fake", []).then(function (fake) {
+    if (self._simAdded) delete self._simAdded[self._normName(target)];
     fake = Array.isArray(fake) ? fake.filter(function (x) { return x !== target; }) : [];
     return metaSet("fake", fake).then(function () {
-      self._broad({ t: "system", text: target + " left", ts: Date.now(), fake: true });
+      self._broad({ t: "system", text: target + " left", presence: "left", target: target, ts: Date.now(), fake: true });
       self._presence();
       return "ok";
     });

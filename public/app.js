@@ -4897,8 +4897,6 @@ function renderDeletedArchive() {
 }
 
 async function importOldDeleted() {
-  if (asDelBackfilled) return;
-  asDelBackfilled = true;
   let rows = [];
   try {
     rows = await sbFetchRows(SB_URL + "/rest/v1/messages?select=ts,sender,type,text,url,dur,size&type=eq.delnote&order=ts.desc&limit=200");
@@ -4910,9 +4908,10 @@ async function importOldDeleted() {
     let p = null;
     try { p = JSON.parse(raw.slice(8)); } catch (e) { continue; }
     const orig = (p && typeof p === "object" && ("o" in p || "b" in p)) ? (p.o || {}) : (p || {});
+    const realFrom = (p && typeof p === "object" && p.f) ? String(p.f) : row.sender;
     const rec = {
       ts: Number(row.ts) || 0,
-      from: row.sender,
+      from: realFrom,
       t: (orig && orig.t) || "chat",
       text: (orig && orig.text) || "",
       url: (orig && orig.url) || "",
@@ -6044,7 +6043,7 @@ document.addEventListener("click", (e) => {
   }
 }, true);
 function buildMessageDom(m, grouped) {
-  if (m.t === "delnote") return buildDelNote(m);
+  if (m.t === "delnote") return buildDelNote(m, grouped);
   if (m.t === "voice") return buildVoiceBubble(m, grouped);
   if (m.t === "img") return buildImgBubble(m, grouped);
   return buildTextBubble(m, grouped);
@@ -6367,18 +6366,19 @@ function scheduleReplyCounts() {
   queueMicrotask(() => { replyCountsQueued = false; refreshReplyCounts(); });
 }
 
-function buildDelNote(m) {
+function buildDelNote(m, grouped) {
   const mine = isMine(m);
+  const isGrp = !!grouped;
   const msgId = m.id || ("dn-" + (m.ts || Date.now()) + "-" + Math.floor(Math.random() * 1000));
   const dnMsg = Object.assign({}, m, { id: msgId, t: "delnote" });
-  const wrap = el("div", "msg " + (mine ? "out" : "in"));
+  const wrap = el("div", "msg " + (mine ? "out" : "in") + (isGrp ? " grouped" : ""));
   wrap.dataset.id = msgId;
   if (m.ts) wrap.dataset.ts = m.ts;
   if (m.from) wrap.dataset.from = m.from;
   wrap.dataset.uid = m.uid || "";
   const bubble = el("div", "bubble");
   applyAuthorOutline(bubble, m.from);
-  const sn = senderNameEl(m, mine, false);
+  const sn = senderNameEl(m, mine, isGrp);
   if (sn) bubble.appendChild(sn);
   const del = el("div", "btext delnoteText");
   const by = String(m.by || "").slice(0, 64);
@@ -6400,7 +6400,12 @@ function addMessageDom(m) {
     hostEl().appendChild(wrap);
     return wrap;
   }
-  if (m.t === "delnote") { const w = buildDelNote(m); hostEl().appendChild(w); return w; }
+  if (m.t === "delnote") {
+    const w = buildDelNote(m, lastMessageFrom() === m.from);
+    hostEl().appendChild(w);
+    scheduleTailSync();
+    return w;
+  }
   if (m.t === "voice") return addVoiceBubble(m);
   if (m.t === "img") return addImgBubble(m);
   return addTextBubble(m);
@@ -6913,15 +6918,24 @@ function handleMessage(m) {
       }
       return;
     }
+    if (m.t === "chat" && (isNsfwBotName(m.from) || String(m.id || "").indexOf("nsfw-bot-") === 0)) {
+      if (m.id) _nsfwBotNotifiedKeys.add(String(m.id));
+      if (m.ts) _nsfwBotNotifiedKeys.add(String(Number(m.ts) - 1));
+      if (m.replyTo) {
+        if (m.replyTo.id) _nsfwBotNotifiedKeys.add(String(m.replyTo.id));
+        if (m.replyTo.ts) _nsfwBotNotifiedKeys.add(String(Number(m.replyTo.ts)));
+      }
+    }
     if (alreadyRendered(roomMessagesEl, m)) return;
     if (m.t === "img" && (_nsfwPurgedKeys.has(String(m.id || "")) || _nsfwPurgedKeys.has((m.from || "") + "|" + Number(m.ts)))) {
       removeUploadPlaceholderForHost(roomMessagesEl, m);
       const origSnap = { t: "img", text: "", url: m.url || "", caption: m.caption || "" };
-      const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
+      const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME, f: m.from || "" });
       const effSender = (m.from && bannedNames.has(m.from)) ? "Deleted Account" : (m.from || "");
       if (m.ts && m.from) {
         sbDeleteBy(m.ts, m.from)
           .then(() => sbDeleteBy(m.ts, "Deleted Account"))
+          .then(() => sbDeleteDelnoteByTs(m.ts))
           .then(() => sbInsert({ ts: Number(m.ts), sender: effSender, type: "delnote", text: dnText }));
       }
       m = {
@@ -7025,6 +7039,11 @@ function handleMessage(m) {
           refreshListView();
           if (convo.mode === "dm") applyHeader();
           if (typeof syncProfilePage === "function") syncProfilePage();
+          if (isAdmin() && adminSide && !adminSide.classList.contains("hide")) {
+            asOnlineUsersCache = list;
+            syncAdminOverview();
+            renderAdminUsers();
+          }
         }
       }).catch(() => {});
     }
@@ -7086,19 +7105,32 @@ function handleMessage(m) {
     // Keep an open admin panel's archive list current.
     if (isAdmin() && !adminSide.classList.contains("hide")) loadDeletedMessages();
   } else if (m.t === "delnote") {
+    if (isNsfwBotName(m.by)) {
+      if (m.id) _nsfwPurgedKeys.add(String(m.id));
+      const dts = Number(m.mts) || Number(m.ts) || 0;
+      if (m.from && dts) _nsfwPurgedKeys.add(m.from + "|" + dts);
+    }
     const n = findMsgDom(String(m.id || ""), m.from || null, m.mts != null ? Number(m.mts) : null);
     if (n) {
       const alreadyDn = !!n.querySelector(".dnLabel");
       const ts = n.dataset.ts;
       const from = n.dataset.from;
+      const wasGrouped = n.classList.contains("grouped");
       const dnObj = Object.assign({}, m, { t: "delnote", from: m.from || from || "", ts: Number(ts) || Number(m.mts) || 0 });
       if (!alreadyDn) {
         if (ts && from) {
-          const dnText = (m.orig || m.by) ? "__deln__" + JSON.stringify({ o: m.orig || null, b: m.by || null }) : null;
-          sbDeleteBy(ts, from).then(() => sbInsert({ ts: Number(ts), sender: from, type: "delnote", text: dnText }));
+          if (!isNsfwBotName(m.by) && (m.by === myName || wrapIsMine(n) || isAdmin())) {
+            const dnText = (m.orig || m.by) ? "__deln__" + JSON.stringify({ o: m.orig || null, b: m.by || null, f: from }) : null;
+            sbDeleteBy(ts, from)
+              .then(() => sbDeleteDelnoteByTs(ts))
+              .then(() => sbInsert({ ts: Number(ts), sender: from, type: "delnote", text: dnText }));
+          }
           rxKvDrop(from, ts);
         }
-        n.replaceWith(buildDelNote(dnObj));
+        n.replaceWith(buildDelNote(dnObj, wasGrouped));
+        scheduleTailSync();
+        scheduleReplyCounts();
+        refreshListView();
       }
       updateQuotesForTarget(dnObj);
     }
@@ -14009,9 +14041,12 @@ function sendNsfwBlockerBotReply({ id, ts, from }) {
   const sender = String(from || "").trim();
   const numTs = Number(ts) || Date.now();
   const strId = id ? String(id) : "";
+  const botId = "nsfw-bot-" + numTs;
   const dedupKey = strId || (sender + "|" + numTs);
-  if (!sender || _nsfwBotNotifiedKeys.has(dedupKey)) return;
+  if (!sender || _nsfwBotNotifiedKeys.has(dedupKey) || _nsfwBotNotifiedKeys.has(String(numTs)) || _nsfwBotNotifiedKeys.has(botId)) return;
   _nsfwBotNotifiedKeys.add(dedupKey);
+  _nsfwBotNotifiedKeys.add(String(numTs));
+  _nsfwBotNotifiedKeys.add(botId);
 
   const exempt = isExemptFromBan(sender);
   const quotedAuthor = exempt ? sender : "Deleted Account";
@@ -14031,7 +14066,6 @@ function sendNsfwBlockerBotReply({ id, ts, from }) {
     ? "@" + sender + ", your message was deleted by the NSFW Blocker Bot for NSFW content."
     : "@" + sender + ", you have been banned from the chat for posting NSFW content.";
   const botTs = numTs + 1;
-  const botId = "nsfw-bot-" + numTs;
   const botMsg = {
     t: "chat",
     id: botId,
@@ -14041,6 +14075,7 @@ function sendNsfwBlockerBotReply({ id, ts, from }) {
     ts: botTs
   };
 
+  if (alreadyRendered(roomMessagesEl, botMsg)) return;
   handleMessage(botMsg);
 
   const isMyPost = !!(sender && myName && sender === myName);
@@ -14074,7 +14109,7 @@ function purgeNsfwMessageEverywhere(info) {
   const strId = id ? String(id) : "";
   const isMyPost = !!(sender && myName && sender === myName);
   const origSnap = { t: "img", text: "", url: String(url || ""), caption: String(caption || "") };
-  const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME });
+  const dnText = "__deln__" + JSON.stringify({ o: origSnap, b: NSFW_BOT_NAME, f: sender || "" });
   const willBan = !!(sender && !isExemptFromBan(sender));
   const targetAuthor = willBan ? "Deleted Account" : sender;
 
@@ -14093,15 +14128,19 @@ function purgeNsfwMessageEverywhere(info) {
     for (const h of hosts) {
       const n = findMsgDomIn(h, strId, sender, numTs) || findMsgDomIn(h, strId, "Deleted Account", numTs);
       if (n && !n.querySelector(".dnLabel")) {
+        const wasGrouped = n.classList.contains("grouped");
         n.replaceWith(buildDelNote({
           id: strId,
           ts: numTs,
           from: targetAuthor,
           orig: origSnap,
           by: NSFW_BOT_NAME
-        }));
+        }, wasGrouped));
         updateQuotesForTarget({ id: strId, from: targetAuthor, ts: numTs, t: "delnote", by: NSFW_BOT_NAME });
-        if (convo.mode === "dm" && convo.peer === peer) updateBubbleTails();
+        if (convo.mode === "dm" && convo.peer === peer) {
+          scheduleTailSync();
+          scheduleReplyCounts();
+        }
       }
     }
     const cached = dmFullMsgsByPeer.get(peer);
@@ -14130,6 +14169,7 @@ function purgeNsfwMessageEverywhere(info) {
     if (n) {
       const nodeTs = Number(n.dataset.ts) || numTs;
       const nodeFrom = n.dataset.from || sender;
+      const wasGrouped = n.classList.contains("grouped");
       const dnObj = {
         id: strId || n.dataset.id || "",
         ts: nodeTs,
@@ -14142,8 +14182,9 @@ function purgeNsfwMessageEverywhere(info) {
         if (nodeTs && nodeFrom) {
           rxKvDrop(nodeFrom, nodeTs);
         }
-        n.replaceWith(buildDelNote(dnObj));
-        updateBubbleTails();
+        n.replaceWith(buildDelNote(dnObj, wasGrouped));
+        scheduleTailSync();
+        scheduleReplyCounts();
         refreshListView();
       }
       updateQuotesForTarget(dnObj);
@@ -14157,10 +14198,6 @@ function purgeNsfwMessageEverywhere(info) {
     setTimeout(tryReplaceRoomWithDelNote, 1100);
   }
 
-  if (sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
-    banNsfwOffender(sender);
-  }
-
   let dbReplaced = false;
   const writeDelNoteToDb = () => {
     if (dbReplaced) return;
@@ -14168,6 +14205,7 @@ function purgeNsfwMessageEverywhere(info) {
       dbReplaced = true;
       sbDeleteBy(numTs, sender)
         .then(() => sbDeleteBy(numTs, "Deleted Account"))
+        .then(() => sbDeleteDelnoteByTs(numTs))
         .then(() => sbInsert({ ts: Number(numTs), sender: targetAuthor, type: "delnote", text: dnText }));
     }
   };
@@ -14181,19 +14219,18 @@ function purgeNsfwMessageEverywhere(info) {
         silent: false,
         by: NSFW_BOT_NAME,
         ts: numTs,
-        from: targetAuthor
+        from: targetAuthor,
+        realFrom: sender
       }));
     }
   };
 
   writeDelNoteToDb();
   broadcastDelNote();
-  setTimeout(broadcastDelNote, 380);
 
   if (sender && (isMyPost || isAdmin() || verifiedSet.has(myName))) {
-    setTimeout(() => {
-      sendNsfwBlockerBotReply({ id: strId, ts: numTs, from: sender });
-    }, 80);
+    sendNsfwBlockerBotReply({ id: strId, ts: numTs, from: sender });
+    banNsfwOffender(sender);
   }
 }
 
@@ -14211,6 +14248,7 @@ function nsfwModerateMessage(info) {
         ? findMsgDomIn(convo.mode === "dm" && convo.peer === info.peer ? dmMessagesEl : dmDom.get(info.peer), String(info.id || ""), sender, info.ts)
         : findMsgDom(String(info.id || ""), sender, info.ts);
       if (n && !n.querySelector(".dnLabel")) {
+        const wasGrouped = n.classList.contains("grouped");
         const dnObj = {
           id: String(info.id || ""),
           ts: Number(info.ts) || null,
@@ -14219,7 +14257,9 @@ function nsfwModerateMessage(info) {
           by: NSFW_BOT_NAME,
           t: "delnote"
         };
-        n.replaceWith(buildDelNote(dnObj));
+        n.replaceWith(buildDelNote(dnObj, wasGrouped));
+        scheduleTailSync();
+        scheduleReplyCounts();
         updateQuotesForTarget(dnObj);
       }
     }
