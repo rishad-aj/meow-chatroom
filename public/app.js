@@ -6514,7 +6514,7 @@ function paintGhost(node) {
 let nsfwBotSeq = 0;
 function nsfwBotSvg() {
   const id = "nbm" + (++nsfwBotSeq) + Date.now().toString(36);
-  return '<svg class="ghostSvg nsfwBotSvg" viewBox="0 0 100 100" width="48" height="48" aria-hidden="true">' +
+  return '<svg class="ghostSvg nsfwBotSvg" viewBox="5 5 90 90" width="48" height="48" aria-hidden="true">' +
     '<defs><mask id="' + id + '">' +
       '<rect x="0" y="0" width="100" height="100" fill="#fff"/>' +
       '<line x1="78.2" y1="21.8" x2="21.8" y2="78.2" stroke="#000" stroke-width="13" stroke-linecap="round"/>' +

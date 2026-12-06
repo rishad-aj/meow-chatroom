@@ -4853,10 +4853,13 @@ body.dark .pRow:hover { background: rgba(255, 255, 255, 0.055); }
 }
 .pAvatar .avImg { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .ghostSvg { display: block; width: 62%; height: auto; }
+.ghostSvg.nsfwBotSvg, .msgSearchAv .ghostSvg.nsfwBotSvg, .asAvatar .ghostSvg.nsfwBotSvg { width: 78%; }
 .hasGhost { display: flex; align-items: center; justify-content: center; }
 #avatarLetter { display: flex; align-items: center; justify-content: center; }
 #avatarLetter .ghostSvg { width: 72%; }
+#avatarLetter .ghostSvg.nsfwBotSvg { width: 84%; }
 #pfpPreview .ghostSvg { width: 58%; }
+#pfpPreview .ghostSvg.nsfwBotSvg { width: 74%; }
 .tsClock { display: inline-flex; align-items: center; margin-left: 4px; vertical-align: -2px; color: #9db4c8; }
 body.dark .tsClock { color: #b0a2e4; }
 .msg.out .tsrow .tsClock svg { display: block; }
