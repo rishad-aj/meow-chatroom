@@ -5134,7 +5134,7 @@ asFakeCreateBtn.addEventListener("click", () => {
   if (nameHasBlacklisted(name)) { toast("That name contains a blocked word — please pick another"); return; }
   if (fakeUsers.has(name)) { toast("That fake user already exists"); return; }
   if (!socket || socket.readyState !== 1) { toast("Not connected yet"); return; }
-  socket.send(JSON.stringify({ t: "sysmsg", text: name + " joined", presence: "join", ts: Date.now() }));
+  socket.send(JSON.stringify({ t: "sysmsg", text: name + " joined", presence: "join", persistFake: true, ts: Date.now() }));
   fakeUsers.add(name);
   asFakeName.value = "";
   refreshFakeList();
@@ -6945,6 +6945,34 @@ function handleMessage(m) {
       removeUploadPlaceholderForHost(roomMessagesEl, m);
     }
     const wrap = atRoom ? addMessageDom(m) : withMsgHost(roomMessagesEl, () => addMessageDom(m));
+    if (m.t === "system" && m.text) {
+      const presMatch = String(m.text).trim().match(/^(.+?)\s+(joined|left)$/i);
+      if (presMatch && presMatch[1]) {
+        const targetRaw = presMatch[1].trim();
+        const targetLow = targetRaw.toLowerCase();
+        const action = presMatch[2].toLowerCase();
+        if (action === "left") {
+          for (const existing of [...onlineNames]) {
+            if (String(existing || "").trim().toLowerCase() === targetLow) {
+              onlineNames.delete(existing);
+            }
+          }
+        } else if (action === "joined") {
+          let hasMatch = false;
+          for (const existing of onlineNames) {
+            if (String(existing || "").trim().toLowerCase() === targetLow) {
+              hasMatch = true;
+              break;
+            }
+          }
+          if (!hasMatch && targetRaw) onlineNames.add(targetRaw);
+        }
+        refreshAvatarDots();
+        if (convo.mode === "dm") applyHeader();
+        if (!onlineModal.classList.contains("hide")) renderOnlineList();
+        if (typeof syncProfilePage === "function") syncProfilePage();
+      }
+    }
     if (m.t !== "system" && wrap) translateRealtimeMessage(m, wrap);
     if (m.t === "img" && m.url && typeof nsfwModerateMessage === "function") {
       nsfwModerateMessage({ mode: "room", peer: "", id: m.id, ts: m.ts, from: m.from, url: m.url, caption: m.caption || "", blob: null });
@@ -6985,6 +7013,21 @@ function handleMessage(m) {
     onlineCount = m.count;
     if (convo.mode !== "dm") showOnlineStatus();
     if (!onlineModal.classList.contains("hide")) renderOnlineList();
+    if (socket && socket.rpc && typeof socket.rpc.getOnline === "function") {
+      socket.rpc.getOnline("").then((raw) => {
+        let list = [];
+        try { list = JSON.parse(raw); } catch {}
+        if (Array.isArray(list)) {
+          onlineNames = new Set(list.map((u) => u && u.name).filter(Boolean));
+          onlineCount = onlineNames.size;
+          if (convo.mode !== "dm") showOnlineStatus();
+          refreshAvatarDots();
+          refreshListView();
+          if (convo.mode === "dm") applyHeader();
+          if (typeof syncProfilePage === "function") syncProfilePage();
+        }
+      }).catch(() => {});
+    }
   } else if (m.t === "typing") {
     if (convo.mode !== "room") return;
     if (m.uid && myUid ? m.uid === myUid : m.from === myName) return;

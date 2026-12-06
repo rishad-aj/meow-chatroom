@@ -365,6 +365,8 @@ function SupaSocket() {
   self._presenceReadyResolve = null;
   self._presenceReady = new Promise(function (res) { self._presenceReadyResolve = res; });
   self._leaveTimers = {};
+  self._simHidden = {};
+  self._simAdded = {};
   self._init();
 }
 SupaSocket.prototype.addEventListener = function (t, l, o) { return this._et.addEventListener(t, l, o); };
@@ -407,6 +409,78 @@ SupaSocket.prototype._suppressLeave = function (nm) {
   window.__presRenameCool = this._renameCool;
   this._cancelLeave(low);
 };
+SupaSocket.prototype._isSimHidden = function (rawName) {
+  var low = this._normName(rawName);
+  if (!low || !this._simHidden || !this._simHidden[low]) return false;
+  var rec = this._simHidden[low];
+  var oldKeys = (rec && rec.keys) ? rec.keys : {};
+  try {
+    var st = this._room ? this._room.presenceState() : {};
+    for (var k in st) {
+      var arr = st[k] || [];
+      for (var i = 0; i < arr.length; i++) {
+        var n = arr[i] && arr[i].name;
+        if (n && arr[i].named !== false && this._normName(n) === low) {
+          if (!oldKeys[k]) {
+            delete this._simHidden[low];
+            return false;
+          }
+        }
+      }
+    }
+  } catch (e) {}
+  return true;
+};
+SupaSocket.prototype._applySimPresence = function (mode, rawName) {
+  var nm = String(rawName || "").trim();
+  var low = this._normName(nm);
+  if (!low) return;
+  this._simHidden = this._simHidden || {};
+  this._simAdded = this._simAdded || {};
+  if (mode === "left") {
+    var keys = {};
+    try {
+      var st = this._room ? this._room.presenceState() : {};
+      for (var k in st) {
+        var arr = st[k] || [];
+        for (var i = 0; i < arr.length; i++) {
+          var n = arr[i] && arr[i].name;
+          if (n && arr[i].named !== false && this._normName(n) === low) {
+            keys[k] = 1;
+          }
+        }
+      }
+    } catch (e) {}
+    this._simHidden[low] = { name: nm, keys: keys };
+    delete this._simAdded[low];
+    this._suppressLeave(nm);
+  } else if (mode === "join") {
+    delete this._simHidden[low];
+    this._simAdded[low] = nm;
+  }
+};
+SupaSocket.prototype._effectiveOnlineList = function (fakeArr) {
+  var names = this._presenceNames(), seen = {}, list = [];
+  for (var i = 0; i < names.length; i++) {
+    var low = this._normName(names[i].name);
+    if (low && !seen[low]) { seen[low] = 1; list.push({ name: names[i].name, count: 1 }); }
+  }
+  var fake = Array.isArray(fakeArr) ? fakeArr : [];
+  for (var j = 0; j < fake.length; j++) {
+    if (this._isSimHidden(fake[j])) continue;
+    var flow = this._normName(fake[j]);
+    if (flow && !seen[flow]) { seen[flow] = 1; list.push({ name: fake[j], count: 1 }); }
+  }
+  if (this._simAdded) {
+    for (var sLow in this._simAdded) {
+      var sName = this._simAdded[sLow];
+      if (!sName || this._isSimHidden(sName)) continue;
+      var sl = this._normName(sName);
+      if (sl && !seen[sl]) { seen[sl] = 1; list.push({ name: sName, count: 1 }); }
+    }
+  }
+  return list;
+};
 SupaSocket.prototype._emit = function (obj) {
   try {
     if (obj && obj.t === "rename" && obj.from) this._suppressLeave(obj.from);
@@ -425,11 +499,26 @@ SupaSocket.prototype._emit = function (obj) {
     }
     else if (obj && obj.t === "system" && obj.text) {
       var stxt = String(obj.text).trim();
+      if (obj.fake) {
+        var fjm = stxt.match(/^(.+?)\s+joined$/i);
+        var flm = stxt.match(/^(.+?)\s+left$/i);
+        if (obj.presence === "left" || (flm && flm[1])) {
+          this._applySimPresence("left", obj.target || (flm && flm[1]) || "");
+          this._presence();
+        } else if (obj.presence === "join" || (fjm && fjm[1])) {
+          this._applySimPresence("join", obj.target || (fjm && fjm[1]) || "");
+          this._presence();
+        }
+      }
       var jm = !obj.fake && stxt.match(/^(.+?)\s+joined$/i);
       if (jm && jm[1]) {
         var jName = (obj.joinName || jm[1]).trim();
         var jLow = this._normName(jName);
         var jKey = obj.joinKey || "";
+        if (this._simHidden && this._simHidden[jLow]) {
+          delete this._simHidden[jLow];
+          this._presence();
+        }
         this._cancelLeave(jLow);
         // If this user already has another active tab/browser/device online,
         // or was already tracked under a different session key without leaving,
@@ -520,6 +609,7 @@ SupaSocket.prototype._presenceNames = function () {
       for (var i = 0; i < arr.length; i++) {
         var n = arr[i] && arr[i].name;
         if (!n || arr[i].named === false) continue;
+        if (this._isSimHidden(n)) continue;
         var low = this._normName(n);
         if (!low || seen[low]) continue;
         seen[low] = 1;
@@ -633,11 +723,10 @@ SupaSocket.prototype._presence = function () {
     }
   } catch (e) {}
   metaGet("fake", []).then(function (fake) {
-    var names = self._presenceNames();
-    var count = names.length + (Array.isArray(fake) ? fake.length : 0);
-    self._emit({ t: "presence", count: count });
+    var eff = self._effectiveOnlineList(fake);
+    self._emit({ t: "presence", count: eff.length });
   }).catch(function () {
-    self._emit({ t: "presence", count: self._presenceNames().length });
+    self._emit({ t: "presence", count: self._effectiveOnlineList([]).length });
   });
 };
 SupaSocket.prototype._broad = function (obj) {
@@ -844,17 +933,26 @@ SupaSocket.prototype.send = function (str) {
     var isPres = m.presence === "join" || m.presence === "left";
     var txt = String(m.text || "").trim().slice(0, isPres ? 100 : 240);
     if (!txt) return;
-    if (!isPres) {
+    var implicitMatch = !isPres && txt.match(/^(.+?)\s+(joined|left)$/i);
+    var effPres = isPres ? m.presence : (implicitMatch ? (implicitMatch[2].toLowerCase() === "left" ? "left" : "join") : "");
+    if (!effPres) {
       self._broad({ t: "system", text: txt, fake: false, ts: now });
+      return;
+    }
+    var nm = txt.replace(/\s+(joined|left)$/i, "").trim();
+    if (!m.persistFake) {
+      self._applySimPresence(effPres, nm);
+      self._broad({ t: "system", text: txt, fake: true, presence: effPres, target: nm, ts: now });
+      self._presence();
       return;
     }
     metaGet("fake", []).then(function (fake) {
       fake = Array.isArray(fake) ? fake : [];
-      var nm = txt.replace(/\s+(joined|left)$/, "").trim();
-      if (m.presence === "join") { if (nm && fake.indexOf(nm) === -1) fake.push(nm); }
-      else if (m.presence === "left") { fake = fake.filter(function (x) { return x !== nm; }); }
+      if (effPres === "join") { if (nm && fake.indexOf(nm) === -1) fake.push(nm); }
+      else if (effPres === "left") { fake = fake.filter(function (x) { return x !== nm; }); }
       metaSet("fake", fake).then(function () {
-        self._broad({ t: "system", text: txt, fake: true, ts: now });
+        self._applySimPresence(effPres, nm);
+        self._broad({ t: "system", text: txt, fake: true, presence: effPres, target: nm, ts: now });
         self._presence();
       });
     });
@@ -1096,17 +1194,7 @@ SupaSocket.prototype.rpc.setIcon = function (data) {
 SupaSocket.prototype.rpc.getOnline = function () {
   var self = this;
   return metaGet("fake", []).then(function (fake) {
-    var names = self._presenceNames(), seen = {}, list = [];
-    for (var i = 0; i < names.length; i++) {
-      var low = self._normName(names[i].name);
-      if (low && !seen[low]) { seen[low] = 1; list.push({ name: names[i].name, count: 1 }); }
-    }
-    fake = Array.isArray(fake) ? fake : [];
-    for (var j = 0; j < fake.length; j++) {
-      var flow = self._normName(fake[j]);
-      if (flow && !seen[flow]) { seen[flow] = 1; list.push({ name: fake[j], count: 1 }); }
-    }
-    return JSON.stringify(list);
+    return JSON.stringify(self._effectiveOnlineList(fake));
   });
 };
 SupaSocket.prototype.rpc.getPfps = function () {
