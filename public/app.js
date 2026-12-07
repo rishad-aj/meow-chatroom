@@ -13058,7 +13058,7 @@ function syncBottomMenu() {
   const settingsOn = !!(settingsPage && !settingsPage.classList.contains("hide"));
   const profileOn = !!(profilePage && !profilePage.classList.contains("hide"));
   const profileOwn = profileOn && isProfileOwnTarget(profileTarget);
-  const visible = profileOwn || (!profileOn && (settingsOn || isDesk() || peopleOpen || !isDesk()));
+  const visible = profileOwn || (!profileOn && (settingsOn || isDesk() || peopleOpen));
   bottomMenu.classList.toggle("hide", !visible);
   appHost.classList.toggle("settingsOpen", settingsOn);
   appHost.classList.toggle("profileOpen", profileOwn);
