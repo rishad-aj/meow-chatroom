@@ -5391,12 +5391,53 @@ body.dark .msg.out .tsrow .dmSeenTick:not(.seen) svg { color: #b0a2e4; }
   flex-direction: column;
   background: #f2f4f7;
   color: #111;
-  animation: settingsPageIn 0.18s ease-out;
+  will-change: transform, opacity;
 }
 #settingsPage.hide { display: none !important; }
-@keyframes settingsPageIn {
-  from { opacity: 0; transform: translateX(16px); }
-  to { opacity: 1; transform: translateX(0); }
+#settingsPage.pageEntering,
+#profilePage.pageEntering { z-index: 74; }
+#settingsPage.pageExiting,
+#profilePage.pageExiting { z-index: 72; pointer-events: none; }
+#settingsPage.pageInRight,
+#profilePage.pageInRight {
+  animation: pageShiftInRight 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#settingsPage.pageInLeft,
+#profilePage.pageInLeft {
+  animation: pageShiftInLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#settingsPage.pageOutRight,
+#profilePage.pageOutRight {
+  animation: pageShiftOutRight 0.18s cubic-bezier(0.4, 0, 1, 1) both;
+}
+#settingsPage.pageOutLeft,
+#profilePage.pageOutLeft {
+  animation: pageShiftOutLeft 0.18s cubic-bezier(0.4, 0, 1, 1) both;
+}
+@media (max-width: 819px) {
+  #peopleScreen.bmRevealLeft {
+    animation: pageShiftRevealLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+@keyframes pageShiftInRight {
+  from { opacity: 0; transform: translate3d(28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes pageShiftInLeft {
+  from { opacity: 0; transform: translate3d(-28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes pageShiftOutRight {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(28px, 0, 0); }
+}
+@keyframes pageShiftOutLeft {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(-28px, 0, 0); }
+}
+@keyframes pageShiftRevealLeft {
+  from { opacity: 0.72; transform: translate3d(-20px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 #settingsHead {
   display: flex;
@@ -5874,13 +5915,9 @@ body.dark .bmBtn.active .bmAvatar {
   flex-direction: column;
   background: #f2f4f7;
   color: #111827;
-  animation: profilePageIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
 }
 #profilePage.hide { display: none !important; }
-@keyframes profilePageIn {
-  from { opacity: 0; transform: translateX(18px); }
-  to { opacity: 1; transform: translateX(0); }
-}
 
 #profHead {
   position: fixed;

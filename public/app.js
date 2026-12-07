@@ -4259,8 +4259,8 @@ function wireReply(wrap, bubble, m) {
   function canSwipePage(target, x) {
     if (selectionMode) return "";
     if (!interactionReady()) return "";
-    if (settingsPage && !settingsPage.classList.contains("hide")) return "";
-    if (profilePage && !profilePage.classList.contains("hide")) return "";
+    if (settingsPage && !settingsPage.classList.contains("hide") && !settingsPage.classList.contains("pageExiting")) return "";
+    if (profilePage && !profilePage.classList.contains("hide") && !profilePage.classList.contains("pageExiting")) return "";
     if (adminSide && adminSide.classList.contains("open")) return "";
     if (lightbox && !lightbox.classList.contains("hide")) return "";
     if (target && target.closest && target.closest(".modal, #ctxMenu, #rxBar, #rxFullPicker, #emojiPanel, #gifPanel, #adminSide")) return "";
@@ -7676,8 +7676,8 @@ function handleMessage(m) {
         clearSavedPass();
         try { if (socket && socket._room && socket._room.untrack) socket._room.untrack(); } catch (e) {}
         if (typeof clearSel === "function" && selectionMode) clearSel();
-        if (typeof closeProfilePage === "function") closeProfilePage();
-        if (typeof closeSettingsPage === "function") closeSettingsPage();
+        if (typeof closeProfilePage === "function") closeProfilePage(false, { instant: true });
+        if (typeof closeSettingsPage === "function") closeSettingsPage({ instant: true });
         updateGate();
         forceNick();
         if (kickedName) {
@@ -12164,26 +12164,90 @@ function syncSettingsPage() {
   if (setAdminBtn) setAdminBtn.classList.toggle("hide", !isAdmin());
 }
 
-function openSettingsPage() {
+const _overlayAnimTimers = new WeakMap();
+const _overlayAnimClasses = ["pageEntering", "pageExiting", "pageInRight", "pageInLeft", "pageOutRight", "pageOutLeft"];
+function isOverlayActive(el) {
+  return !!(el && !el.classList.contains("hide") && !el.classList.contains("pageExiting"));
+}
+function clearOverlayAnim(el) {
+  if (!el) return;
+  const tid = _overlayAnimTimers.get(el);
+  if (tid) { clearTimeout(tid); _overlayAnimTimers.delete(el); }
+  el.classList.remove(..._overlayAnimClasses);
+}
+function showOverlayAnimated(el, dir) {
+  if (!el) return;
+  clearOverlayAnim(el);
+  el.classList.remove("hide");
+  void el.offsetWidth;
+  el.classList.add("pageEntering", dir === "left" ? "pageInLeft" : "pageInRight");
+  const tid = setTimeout(() => {
+    _overlayAnimTimers.delete(el);
+    el.classList.remove("pageEntering", "pageInRight", "pageInLeft");
+  }, 240);
+  _overlayAnimTimers.set(el, tid);
+}
+function hideOverlayAnimated(el, dir, instant) {
+  if (!el || el.classList.contains("hide")) return;
+  clearOverlayAnim(el);
+  if (instant) {
+    el.classList.add("hide");
+    return;
+  }
+  el.classList.add("pageExiting", dir === "left" ? "pageOutLeft" : "pageOutRight");
+  const tid = setTimeout(() => {
+    _overlayAnimTimers.delete(el);
+    el.classList.remove(..._overlayAnimClasses);
+    el.classList.add("hide");
+  }, 190);
+  _overlayAnimTimers.set(el, tid);
+}
+let _peopleRevealTimer = 0;
+function revealPeopleFromLeft() {
+  if (!peopleScreen || isDesk() || !peopleOpen) return;
+  if (_peopleRevealTimer) { clearTimeout(_peopleRevealTimer); _peopleRevealTimer = 0; }
+  peopleScreen.classList.remove("bmRevealLeft");
+  void peopleScreen.offsetWidth;
+  peopleScreen.classList.add("bmRevealLeft");
+  _peopleRevealTimer = setTimeout(() => {
+    _peopleRevealTimer = 0;
+    peopleScreen.classList.remove("bmRevealLeft");
+  }, 240);
+}
+
+function openSettingsPage(opts) {
   if (!settingsPage) return;
-  if (typeof closeProfilePage === "function") closeProfilePage(true);
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const fromProfile = isOverlayActive(profilePage);
+  const alreadyOpen = isOverlayActive(settingsPage);
+  const dir = o.dir || (fromProfile ? "left" : "right");
+  if (fromProfile && typeof closeProfilePage === "function") {
+    closeProfilePage(true, { dir: dir === "left" ? "right" : "left" });
+  }
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   menuPop.classList.add("hide");
   translatePop.classList.add("hide");
   textSizePop.classList.add("hide");
   syncSettingsPage();
-  settingsPage.classList.remove("hide");
+  if (!alreadyOpen) {
+    showOverlayAnimated(settingsPage, dir);
+  }
   appHost.classList.add("settingsOpen");
   const sc = document.getElementById("settingsScroll");
   if (sc) sc.scrollTop = 0;
   syncBottomMenu();
 }
 
-function closeSettingsPage() {
+function closeSettingsPage(opts) {
   if (!settingsPage) return;
-  settingsPage.classList.add("hide");
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const wasActive = isOverlayActive(settingsPage);
+  hideOverlayAnimated(settingsPage, o.dir || "right", !!o.instant);
   appHost.classList.remove("settingsOpen");
-  syncBottomMenu();
+  if (wasActive && !o.instant && !o.silent && (o.dir || "right") === "right") {
+    revealPeopleFromLeft();
+  }
+  if (!o.silent) syncBottomMenu();
 }
 
 if (settingsItem) {
@@ -13095,6 +13159,9 @@ function openProfilePage(targetName, opts) {
   if (!profilePage) return;
   const o = (opts && typeof opts === "object") ? opts : {};
   const resolved = String(targetName || "").trim() || (myName || savedNick || "");
+  const wasActive = isOverlayActive(profilePage);
+  const fromSettings = isOverlayActive(settingsPage);
+  const sameTarget = wasActive && profileTarget === resolved;
   profileTarget = resolved;
   profileReturnTarget = String(o.returnTo || "");
   const roomMode = isProfileRoomTarget(resolved);
@@ -13102,16 +13169,18 @@ function openProfilePage(targetName, opts) {
   else if (roomMode) profileActiveTab = "members";
   else if (profileActiveTab === "members") profileActiveTab = "media";
 
-  if (settingsPage && !settingsPage.classList.contains("hide")) {
-    settingsPage.classList.add("hide");
-    appHost.classList.remove("settingsOpen");
+  const dir = o.dir || "right";
+  if (fromSettings) {
+    closeSettingsPage({ dir: dir === "left" ? "right" : "left", silent: true });
   }
   if (typeof closeMsgSearch === "function") closeMsgSearch();
   menuPop.classList.add("hide");
   translatePop.classList.add("hide");
   textSizePop.classList.add("hide");
   setProfileBioEditorOpen(false);
-  profilePage.classList.remove("hide");
+  if (!sameTarget) {
+    showOverlayAnimated(profilePage, dir);
+  }
   profilePage.classList.remove("scrolled");
   appHost.classList.add("profileOpen");
   if (profScroll) profScroll.scrollTop = 0;
@@ -13120,19 +13189,24 @@ function openProfilePage(targetName, opts) {
   loadProfileContent(resolved);
 }
 
-function closeProfilePage(silent) {
+function closeProfilePage(silent, opts) {
   if (!profilePage || profilePage.classList.contains("hide")) return;
+  const o = (opts && typeof opts === "object") ? opts : {};
   if (!silent && profileReturnTarget) {
     const backTo = profileReturnTarget;
     profileReturnTarget = "";
-    openProfilePage(backTo);
+    openProfilePage(backTo, { dir: "left" });
     return;
   }
+  const wasActive = isOverlayActive(profilePage);
   profileReturnTarget = "";
   setProfileBioEditorOpen(false);
-  profilePage.classList.add("hide");
+  hideOverlayAnimated(profilePage, o.dir || "right", !!o.instant);
   profilePage.classList.remove("scrolled");
   appHost.classList.remove("profileOpen");
+  if (wasActive && !silent && !o.instant && (o.dir || "right") === "right") {
+    revealPeopleFromLeft();
+  }
   if (!silent) syncBottomMenu();
 }
 
@@ -13318,8 +13392,8 @@ const bmAvatar = document.getElementById("bmAvatar");
 var bottomMenuReady = false;
 function syncBottomMenu() {
   if (!bottomMenuReady || !bottomMenu) return;
-  const settingsOn = !!(settingsPage && !settingsPage.classList.contains("hide"));
-  const profileOn = !!(profilePage && !profilePage.classList.contains("hide"));
+  const settingsOn = isOverlayActive(settingsPage);
+  const profileOn = isOverlayActive(profilePage);
   const profileOwn = profileOn && isProfileOwnTarget(profileTarget);
   const visible = profileOwn || (!profileOn && (settingsOn || isDesk() || peopleOpen));
   bottomMenu.classList.toggle("hide", !visible);
@@ -13361,20 +13435,23 @@ function syncBottomMenu() {
   }
   syncMenuProfileItem();
 
-  // Active tab state (mutually exclusive)
+  // Active tab state (mutually exclusive): Chats (0) | Search (1) | Settings (2) | Profile (3)
   const profileActive = profileOwn || !!(nickModal && !nickModal.classList.contains("hide"));
   const searchActive = !settingsOn && !profileOn && !!(peopleSearchInput && (document.activeElement === peopleSearchInput || peopleSearchInput.value.trim()));
   const activeTab = profileActive ? "profile" : (settingsOn ? "settings" : (searchActive ? "search" : "chats"));
   if (bmChatsBtn) bmChatsBtn.classList.toggle("active", activeTab === "chats");
-  if (bmSettingsBtn) bmSettingsBtn.classList.toggle("active", activeTab === "settings");
   if (bmSearchBtn) bmSearchBtn.classList.toggle("active", activeTab === "search");
+  if (bmSettingsBtn) bmSettingsBtn.classList.toggle("active", activeTab === "settings");
   if (bmProfileBtn) bmProfileBtn.classList.toggle("active", activeTab === "profile");
 }
 
 if (bmChatsBtn) {
   bmChatsBtn.addEventListener("click", () => {
-    if (profilePage && !profilePage.classList.contains("hide")) closeProfilePage(true);
-    if (settingsPage && !settingsPage.classList.contains("hide")) closeSettingsPage();
+    const hadOverlay = isOverlayActive(profilePage) || isOverlayActive(settingsPage);
+    if (!isDesk() && !peopleOpen) openPeople();
+    if (isOverlayActive(profilePage)) closeProfilePage(true, { dir: "right" });
+    if (isOverlayActive(settingsPage)) closeSettingsPage({ dir: "right", silent: true });
+    if (hadOverlay) revealPeopleFromLeft();
     if (peopleSearchInput) {
       const hadVal = !!peopleSearchInput.value;
       peopleSearchInput.value = "";
@@ -13383,24 +13460,19 @@ if (bmChatsBtn) {
       if (document.activeElement === peopleSearchInput) peopleSearchInput.blur();
       if (hadVal) renderPeopleList();
     }
-    if (!isDesk() && !peopleOpen) openPeople();
     const activePane = peopleListEl && peopleListEl.querySelector('.peopleFolderPane[data-folder="' + activeFolder + '"]');
     if (activePane) activePane.scrollTo({ top: 0, behavior: "smooth" });
     syncBottomMenu();
   });
 }
 
-if (bmSettingsBtn) {
-  bmSettingsBtn.addEventListener("click", () => {
-    openSettingsPage();
-  });
-}
-
 if (bmSearchBtn) {
   bmSearchBtn.addEventListener("click", () => {
-    if (profilePage && !profilePage.classList.contains("hide")) closeProfilePage(true);
-    if (settingsPage && !settingsPage.classList.contains("hide")) closeSettingsPage();
+    const hadOverlay = isOverlayActive(profilePage) || isOverlayActive(settingsPage);
     if (!isDesk() && !peopleOpen) openPeople();
+    if (isOverlayActive(profilePage)) closeProfilePage(true, { dir: "right" });
+    if (isOverlayActive(settingsPage)) closeSettingsPage({ dir: "right", silent: true });
+    if (hadOverlay) revealPeopleFromLeft();
     const activePane = peopleListEl && peopleListEl.querySelector('.peopleFolderPane[data-folder="' + activeFolder + '"]');
     if (activePane) activePane.scrollTop = 0;
     if (peopleSearchInput) {
@@ -13410,6 +13482,12 @@ if (bmSearchBtn) {
       if (peopleSearchInput.value) peopleSearchInput.select();
     }
     syncBottomMenu();
+  });
+}
+
+if (bmSettingsBtn) {
+  bmSettingsBtn.addEventListener("click", () => {
+    openSettingsPage();
   });
 }
 
