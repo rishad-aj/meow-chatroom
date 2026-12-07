@@ -1392,6 +1392,32 @@ async function verifyPerson(peer) {
     }
   } catch (e) {}
 }
+function applyKickedUserLocal(rawName) {
+  const name = String(rawName || "").trim();
+  const low = name.toLowerCase();
+  if (!low) return;
+  for (const on of [...onlineNames]) {
+    if (String(on).toLowerCase() === low) onlineNames.delete(on);
+  }
+  for (const fk of [...fakeUsers]) {
+    if (String(fk).toLowerCase() === low) fakeUsers.delete(fk);
+  }
+  onlineCount = onlineNames.size;
+  if (convo.mode === "dm") applyHeader();
+  else showOnlineStatus();
+  refreshAvatarDots();
+  refreshListView();
+  refreshFakeList();
+  if (onlineModal && !onlineModal.classList.contains("hide")) renderOnlineList();
+  if (typeof syncProfilePage === "function") syncProfilePage();
+  if (isAdmin() && adminSide && !adminSide.classList.contains("hide")) {
+    asOnlineUsersCache = (asOnlineUsersCache || []).filter(
+      (u) => !(u && String(u.name || "").toLowerCase() === low)
+    );
+    syncAdminOverview();
+    renderAdminUsers();
+  }
+}
 async function kickPerson(peer) {
   if (!peer || /^admin$/i.test(peer) || isNsfwBotName(peer)) return;
   if (!socket || socket.readyState !== 1) return;
@@ -1399,12 +1425,7 @@ async function kickPerson(peer) {
   try {
     const r = await socket.rpc.kickUser(JSON.stringify({ name: peer }));
     if (r === "ok") {
-      onlineNames.delete(peer);
-      fakeUsers.delete(peer);
-      showOnlineStatus();
-      refreshListView();
-      refreshFakeList();
-      if (typeof syncProfilePage === "function") syncProfilePage();
+      applyKickedUserLocal(peer);
       toast("Kicked " + peer);
     } else {
       toast("Kick failed: " + r);
@@ -5058,11 +5079,7 @@ async function runQuickMod(action) {
     } else if (action === "kick") {
       r = await socket.rpc.kickUser(JSON.stringify({ name: target }));
       if (r === "ok") {
-        onlineNames.delete(target);
-        fakeUsers.delete(target);
-        showOnlineStatus();
-        refreshListView();
-        refreshFakeList();
+        applyKickedUserLocal(target);
         toast("Kicked " + target);
         asModName.value = "";
         await loadAdminUsers();
@@ -6081,6 +6098,8 @@ function gifPlay(canvas, badge, info) {
 async function setupGifBubble(img, url) {
   const info = await gifDecode(url);
   if (!info || !img.isConnected) return;
+  const parentBubble = img.closest(".imgBubble");
+  if (parentBubble) applyImgBubbleSizing(parentBubble, info.w || info.dw, info.h || info.dh);
   const canvas = document.createElement("canvas");
   canvas.className = "gifCanvas";
   canvas.width = info.dw;
@@ -6143,6 +6162,74 @@ function wireGifPlayback(bubble, img, url, isGif) {
   }
 }
 
+function applyImgBubbleSizing(bubble, nw, nh, m) {
+  if (!bubble || !(nw > 0) || !(nh > 0)) return;
+  bubble.dataset.imgW = String(nw);
+  bubble.dataset.imgH = String(nh);
+  const isGif = bubble.classList.contains("gifMsg");
+  const hasMeta = !!(
+    (m && (m.caption || m.replyTo)) ||
+    bubble.querySelector(".caption, .replyQuote")
+  );
+  const ar = nw / nh;
+
+  let pcMaxW, pcMaxH;
+  if (isGif) {
+    pcMaxW = ar >= 1.25 ? 310 : ar < 0.85 ? 230 : 270;
+    pcMaxH = 280;
+  } else if (ar >= 1.35) {
+    pcMaxW = 360;
+    pcMaxH = 270;
+  } else if (ar >= 1.12) {
+    pcMaxW = 330;
+    pcMaxH = 275;
+  } else if (ar >= 0.88) {
+    pcMaxW = 285;
+    pcMaxH = 285;
+  } else if (ar >= 0.65) {
+    pcMaxW = 255;
+    pcMaxH = 330;
+  } else {
+    pcMaxW = 225;
+    pcMaxH = 350;
+  }
+  const pcScale = Math.min(pcMaxW / nw, pcMaxH / nh, 1.15);
+  const pcMinW = hasMeta ? 220 : 168;
+  const pcW = Math.round(Math.max(pcMinW, Math.min(pcMaxW, nw * pcScale)));
+
+  let mobMaxW, mobMaxH;
+  if (isGif) {
+    mobMaxW = ar >= 1.2 ? 260 : 220;
+    mobMaxH = 250;
+  } else if (ar >= 1.15) {
+    mobMaxW = 290;
+    mobMaxH = 240;
+  } else if (ar >= 0.88) {
+    mobMaxW = 255;
+    mobMaxH = 255;
+  } else {
+    mobMaxW = 230;
+    mobMaxH = 310;
+  }
+  const mobScale = Math.min(mobMaxW / nw, mobMaxH / nh, 1.15);
+  const mobMinW = hasMeta ? 196 : 152;
+  const mobW = Math.round(Math.max(mobMinW, Math.min(mobMaxW, nw * mobScale)));
+
+  bubble.style.setProperty("--img-pc-w", pcW + "px");
+  bubble.style.setProperty("--img-mob-w", mobW + "px");
+}
+
+function wireImgBubbleLoadSizing(bubble, img, m) {
+  if (!bubble || !img) return;
+  const syncSize = () => {
+    if (img.naturalWidth && img.naturalHeight) {
+      applyImgBubbleSizing(bubble, img.naturalWidth, img.naturalHeight, m);
+    }
+  };
+  if (img.complete && img.naturalWidth) syncSize();
+  else img.addEventListener("load", syncSize, { once: true });
+}
+
 function buildGiphyVideoWrap(bubble, url, giphy) {
   const wrap = el("div", "gifWrap");
   const video = document.createElement("video");
@@ -6158,6 +6245,11 @@ function buildGiphyVideoWrap(bubble, url, giphy) {
   if (giphy.poster) video.poster = giphy.poster;
   video.src = giphy.mp4;
   video.setAttribute("aria-label", "GIF");
+  video.addEventListener("loadedmetadata", () => {
+    if (video.videoWidth && video.videoHeight) {
+      applyImgBubbleSizing(bubble, video.videoWidth, video.videoHeight);
+    }
+  }, { once: true });
 
   const badge = el("div", "gifPauseBadge");
   badge.innerHTML = GIF_BADGE_SVG;
@@ -6211,6 +6303,7 @@ function buildGiphyVideoWrap(bubble, url, giphy) {
       openLightbox(url);
     });
     wrap.replaceWith(img);
+    wireImgBubbleLoadSizing(bubble, img);
     wireGifPlayback(bubble, img, url, true);
   }, { once: true });
 
@@ -6264,6 +6357,7 @@ function buildImgBubble(m, grouped) {
       openLightbox(m.url);
     });
     bubble.appendChild(img);
+    wireImgBubbleLoadSizing(bubble, img, m);
     wireGifPlayback(bubble, img, m.url, isGif);
   }
   if (m.caption) {
@@ -7491,6 +7585,9 @@ function handleMessage(m) {
               bubble.insertBefore(cap, bubble.querySelector(".tsrow"));
             }
           } else if (cap) cap.remove();
+          if (bubble.dataset.imgW && bubble.dataset.imgH) {
+            applyImgBubbleSizing(bubble, Number(bubble.dataset.imgW), Number(bubble.dataset.imgH), editedObj);
+          }
         } else {
           const bt = bubble.querySelector(".btext");
           if (bt) {
@@ -7540,21 +7637,36 @@ function handleMessage(m) {
     refreshBanUI(name);
     if (name === myName) showBannedModal();
   } else if (m.t === "kick") {
-    const name = String(m.name || "");
+    const name = String(m.name || "").trim();
     if (!name || /^admin$/i.test(name) || isNsfwBotName(name)) return;
-    onlineNames.delete(name);
-    fakeUsers.delete(name);
-    showOnlineStatus();
-    refreshListView();
-    refreshFakeList();
-    if (name === myName && !adminImpersonating) {
-      myName = null;
-      savedNickApplied = false;
-      joinedOnce = false;
-      try { localStorage.removeItem(nickKvKey); } catch (e) {}
-      try { if (socket && socket._room && socket._room.untrack) socket._room.untrack(); } catch (e) {}
-      updateGate();
-      toast("You were kicked from the chat");
+    applyKickedUserLocal(name);
+    const low = name.toLowerCase();
+    if (myName && myName.toLowerCase() === low) {
+      if (adminImpersonating) {
+        toast("Simulated user \u201C" + myName + "\u201D was kicked \u2014 returning to Admin");
+        if (typeof returnToAdminSession === "function") returnToAdminSession();
+      } else {
+        const kickedName = myName;
+        myName = null;
+        savedNick = "";
+        savedNickApplied = false;
+        joinedOnce = false;
+        lsSet(nickKvKey, "");
+        if (root.kv && root.kv.identity) root.kv.identity.delete(nickKvKey).catch(() => {});
+        clearSavedPass();
+        try { if (socket && socket._room && socket._room.untrack) socket._room.untrack(); } catch (e) {}
+        if (typeof clearSel === "function" && selectionMode) clearSel();
+        if (typeof closeProfilePage === "function") closeProfilePage();
+        if (typeof closeSettingsPage === "function") closeSettingsPage();
+        updateGate();
+        forceNick();
+        if (kickedName) {
+          nickInput.value = kickedName;
+          nickInput.dispatchEvent(new Event("input"));
+          nickPassInput.focus();
+        }
+        toast("You were kicked from the chat");
+      }
     }
   } else if (m.t === "unban") {
     const name = String(m.name || "");

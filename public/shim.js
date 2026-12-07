@@ -421,7 +421,8 @@ SupaSocket.prototype._isSimHidden = function (rawName) {
       for (var i = 0; i < arr.length; i++) {
         var n = arr[i] && arr[i].name;
         if (n && arr[i].named !== false && this._normName(n) === low) {
-          if (!oldKeys[k]) {
+          var tok = k + "|" + (arr[i].phx_ref || "") + "|" + (arr[i].joinedAt || "");
+          if (!oldKeys[tok] && !oldKeys[k]) {
             delete this._simHidden[low];
             return false;
           }
@@ -446,7 +447,8 @@ SupaSocket.prototype._applySimPresence = function (mode, rawName) {
         for (var i = 0; i < arr.length; i++) {
           var n = arr[i] && arr[i].name;
           if (n && arr[i].named !== false && this._normName(n) === low) {
-            keys[k] = 1;
+            var tok = k + "|" + (arr[i].phx_ref || "") + "|" + (arr[i].joinedAt || "");
+            keys[tok] = 1;
           }
         }
       }
@@ -488,6 +490,13 @@ SupaSocket.prototype._emit = function (obj) {
     else if (obj && obj.t === "kick" && obj.name) {
       this._suppressLeave(obj.name);
       this._applySimPresence("left", obj.name);
+      if (this._myName && this._normName(this._myName) === this._normName(obj.name) && !this._adminImpersonating) {
+        this._myName = null;
+        this._named = false;
+        this._expectName = null;
+        this._quietJoin = false;
+        try { if (this._room && this._room.untrack) this._room.untrack(); } catch (e) {}
+      }
       this._presence();
     }
     else if (obj && obj.t === "unban") metaInvalidate("bans");
@@ -1315,8 +1324,9 @@ SupaSocket.prototype.rpc.setName = function (data) {
       }
     } catch (e) {}
     var alreadyOnline = self._otherSessionsCount(finalName, self._presenceKey) > 0;
+    if (self._simHidden) delete self._simHidden[self._normName(finalName)];
     self._cancelLeave(finalName);
-    try { self._room.track({ name: finalName, uid: self._myUid || "", named: true }); } catch (e) {}
+    try { self._room.track({ name: finalName, uid: self._myUid || "", named: true, joinedAt: Date.now() }); } catch (e) {}
     if (first) {
       if (!self._quietJoin && !alreadyOnline) {
         var announceJoin = function () {
@@ -1612,17 +1622,31 @@ SupaSocket.prototype.rpc.kickUser = function (data) {
     var d = {};
     try { d = typeof data === "string" ? JSON.parse(data) : (data || {}); } catch (e) {}
     var target = String((d && d.name) || "").trim().slice(0, 20);
+    var tLow = self._normName(target);
+    var callerLow = self._normName(self._myName);
+    var isCallerVerified = verified.some(function (vn) {
+      return self._normName(vn) === callerLow;
+    });
     var isTargetAdmin = /^admin$/i.test(target) || /^nsfw\s*blocker(\s*bot)?$/i.test(target);
     var isTargetVerified = verified.some(function (vn) {
-      return String(vn || "").trim().toLowerCase() === target.toLowerCase();
+      return self._normName(vn) === tLow;
     });
-    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && !isCallerVerified) return "admin only";
     if (!target || isTargetAdmin) return "invalid";
     if (isTargetVerified && self._myName !== ADMIN_NAME && !self._adminImpersonating) return "verified user cannot be kicked";
     if (self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
     return metaGet("fake", []).then(function (fake) {
+      var pList = self._presenceNames();
+      for (var pi = 0; pi < pList.length; pi++) {
+        if (self._normName(pList[pi].name) === tLow) { target = pList[pi].name; break; }
+      }
+      if (Array.isArray(fake)) {
+        for (var fi = 0; fi < fake.length; fi++) {
+          if (self._normName(fake[fi]) === tLow) { target = fake[fi]; break; }
+        }
+      }
       self._applySimPresence("left", target);
-      var arr = Array.isArray(fake) ? fake.filter(function (x) { return x !== target; }) : [];
+      var arr = Array.isArray(fake) ? fake.filter(function (x) { return self._normName(x) !== tLow; }) : [];
       var saveFake = (Array.isArray(fake) && arr.length !== fake.length) ? metaSet("fake", arr) : Promise.resolve();
       return saveFake.then(function () {
         var nowTs = Date.now();

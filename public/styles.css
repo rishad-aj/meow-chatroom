@@ -1506,7 +1506,7 @@ body.dark .mOnlineDot { box-shadow: 0 0 0 2px #18181c; }
   --img-r-bot: calc(var(--img-r-outer) - var(--bw, 0px) - var(--img-pad));
   padding: var(--img-pad);
   width: 100%;
-  max-width: min(62%, 560px);
+  max-width: min(68%, var(--img-mob-w, 280px));
 }
 .bubble.imgBubble:has(> .senderName),
 .bubble.imgBubble:has(> .replyQuote) {
@@ -1515,12 +1515,12 @@ body.dark .mOnlineDot { box-shadow: 0 0 0 2px #18181c; }
 .bubble.imgBubble:has(> .caption) {
   --img-r-bot: 8px;
 }
-.bubble.imgBubble.gifMsg { max-width: min(70%, 440px); }
-/* ---------- wide/desktop screens: longer bubbles (phone view is unchanged) ---------- */
+.bubble.imgBubble.gifMsg { max-width: min(66%, var(--img-mob-w, 250px)); }
+/* ---------- wide/desktop screens: aspect-ratio-fitted photo bubbles ---------- */
 @media (min-width: 521px) {
   .bubble { max-width: min(600px, 66%); }
-  .bubble.imgBubble { max-width: min(56%, 660px); }
-  .bubble.imgBubble.gifMsg { max-width: min(54%, 520px); }
+  .bubble.imgBubble { max-width: min(46%, var(--img-pc-w, 330px)); }
+  .bubble.imgBubble.gifMsg { max-width: min(42%, var(--img-pc-w, 280px)); }
 }
 /* ---------- YouTube embeds (click-to-play facade -> real iframe player) ---------- */
 .bubble.ytBubble { width: 100%; max-width: min(79%, 560px); padding: 3px 4px 10px; }
@@ -1580,6 +1580,9 @@ body.dark .mOnlineDot { box-shadow: 0 0 0 2px #18181c; }
   display: block;
   width: 100%;
   height: auto;
+  max-height: 370px;
+  object-fit: cover;
+  object-position: center top;
   border-radius: var(--img-r-top) var(--img-r-top) var(--img-r-bot) var(--img-r-bot);
 }
 /* ---------- bounded GIF playback (canvas replaces the <img>) ---------- */
@@ -1594,6 +1597,8 @@ body.dark .mOnlineDot { box-shadow: 0 0 0 2px #18181c; }
   display: block;
   width: 100%;
   height: auto;
+  max-height: 340px;
+  object-fit: cover;
   border-radius: var(--img-r-top) var(--img-r-top) var(--img-r-bot) var(--img-r-bot);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
