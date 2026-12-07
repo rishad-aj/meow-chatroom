@@ -81,6 +81,20 @@ let savedNickApplied = false;
 let joinedOnce = false;
 const nickKvKey = "tgNick_" + (window.generatorName || "chat");
 const adminKvKey = "tgAdminPass_" + (window.generatorName || "chat");
+const loginAtKey = "tgLoginAt_" + (window.generatorName || "chat");
+let savedLoginAt = Number(lsGet(loginAtKey)) || 0;
+function formatKickMsg(respOrSec) {
+  let sec = 0;
+  if (typeof respOrSec === "number") sec = Math.max(0, Math.ceil(respOrSec));
+  else if (typeof respOrSec === "string" && respOrSec.startsWith("kicked:")) sec = Math.max(0, parseInt(respOrSec.slice(7), 10) || 0);
+  if (sec > 0) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    const waitStr = m > 0 ? (s > 0 ? m + "m " + s + "s" : m + "m") : s + "s";
+    return "You were kicked \u2014 rejoin in " + waitStr;
+  }
+  return "You were kicked from the chat";
+}
 
 // ---------- identity ----------
 // A nickname is neither unique nor permanent, so "is this message mine?" must
@@ -181,9 +195,13 @@ async function ensureKvNick() {
     }
   } catch (e) {}
 }
-function persistNick(name, pass) {
+function persistNick(name, pass, refreshLoginAt) {
   lsSet("tgNick_" + (window.generatorName || "chat"), name);
   if (root.kv && root.kv.identity) root.kv.identity.set(nickKvKey, name).catch(() => {});
+  if (refreshLoginAt || !savedLoginAt) {
+    savedLoginAt = Date.now();
+    lsSet(loginAtKey, String(savedLoginAt));
+  }
   if (pass) {
     savedAdminPass = pass;
     lsSet("tgAdminPass_" + (window.generatorName || "chat"), pass);
@@ -7651,7 +7669,9 @@ function handleMessage(m) {
         savedNick = "";
         savedNickApplied = false;
         joinedOnce = false;
+        savedLoginAt = 0;
         lsSet(nickKvKey, "");
+        lsSet(loginAtKey, "");
         if (root.kv && root.kv.identity) root.kv.identity.delete(nickKvKey).catch(() => {});
         clearSavedPass();
         try { if (socket && socket._room && socket._room.untrack) socket._room.untrack(); } catch (e) {}
@@ -7665,7 +7685,8 @@ function handleMessage(m) {
           nickInput.dispatchEvent(new Event("input"));
           nickPassInput.focus();
         }
-        toast("You were kicked from the chat");
+        const remSec = m.until && Number(m.until) > Date.now() ? Math.ceil((Number(m.until) - Date.now()) / 1000) : 0;
+        toast(formatKickMsg(remSec));
       }
     }
   } else if (m.t === "unban") {
@@ -8803,7 +8824,7 @@ function silentAutoLoginRetry(s, delay) {
     if (!s || s !== socket || s.readyState !== 1) return;
     let r = null;
     try {
-      const payload = JSON.stringify({ name: savedNick, uid: myUid, ...(needsPass(savedNick) && savedAdminPass ? { password: savedAdminPass } : {}) });
+      const payload = JSON.stringify({ name: savedNick, uid: myUid, auto: true, loginAt: savedLoginAt, ...(needsPass(savedNick) && savedAdminPass ? { password: savedAdminPass } : {}) });
       r = await claimSavedName(s, payload, 8000);
     } catch (e) { r = null; }
     if (r === "ok") {
@@ -8817,6 +8838,20 @@ function silentAutoLoginRetry(s, delay) {
       return;
     }
     if (r === "banned") { showBannedModal(); return; }
+    if (r === "kicked" || String(r || "").startsWith("kicked:")) {
+      const kn = savedNick;
+      savedNick = "";
+      savedLoginAt = 0;
+      lsSet(nickKvKey, "");
+      lsSet(loginAtKey, "");
+      if (root.kv && root.kv.identity) root.kv.identity.delete(nickKvKey).catch(() => {});
+      clearSavedPass();
+      updateGate();
+      forceNick();
+      if (kn) { nickInput.value = kn; nickInput.dispatchEvent(new Event("input")); }
+      toast(formatKickMsg(r));
+      return;
+    }
     if (r === "name_taken") { const taken = savedNick; savedNick = ""; lsSet(nickKvKey, ""); showNameTaken(taken); return; }
     if (r === "wrong_password") { if (needsPass(savedNick)) promptNickReentry(); return; }
 
@@ -8867,7 +8902,7 @@ async function claimSavedName(s, payload, maxWaitMs) {
   let r = null;
   for (;;) {
     try { r = await s.rpc.setName(payload); } catch (err) { r = null; }
-    if (r === "ok" || r === "banned" || r === "wrong_password") return r;
+    if (r === "ok" || r === "banned" || r === "wrong_password" || r === "kicked" || String(r || "").startsWith("kicked:")) return r;
     if (Date.now() - t0 > (maxWaitMs || 8000)) return r;
     await new Promise((res) => setTimeout(res, r === "name_taken" ? 1500 : 500));
   }
@@ -8953,7 +8988,7 @@ function connect() {  // Exactly one live socket at a time. A reconnect replaces
           currentApplied = true;
           let r = null;
           try {
-            const payload = JSON.stringify({ name: savedNick, uid: myUid, ...(needsPass(savedNick) && savedAdminPass ? { password: savedAdminPass } : {}) });
+            const payload = JSON.stringify({ name: savedNick, uid: myUid, auto: true, loginAt: savedLoginAt, ...(needsPass(savedNick) && savedAdminPass ? { password: savedAdminPass } : {}) });
             r = await claimSavedName(s, payload, 8000);
           } catch (err) { r = null; }
           if (r === "ok") {
@@ -8966,6 +9001,19 @@ function connect() {  // Exactly one live socket at a time. A reconnect replaces
             if (savedNick === "admin") addAdminActionButtons();
           }
           if (r === "banned") { bannedOnConnect = true; showBannedModal(); }
+          else if (r === "kicked" || String(r || "").startsWith("kicked:")) {
+            const kn = savedNick;
+            savedNick = "";
+            savedLoginAt = 0;
+            lsSet(nickKvKey, "");
+            lsSet(loginAtKey, "");
+            if (root.kv && root.kv.identity) root.kv.identity.delete(nickKvKey).catch(() => {});
+            clearSavedPass();
+            updateGate();
+            forceNick();
+            if (kn) { nickInput.value = kn; nickInput.dispatchEvent(new Event("input")); }
+            toast(formatKickMsg(r));
+          }
           else if (r === "wrong_password") { if (needsPass(savedNick)) promptNickReentry(); }
           else if (r === "name_taken") { const taken = savedNick; savedNick = ""; lsSet(nickKvKey, ""); showNameTaken(taken); }
           else if (savedNick && r !== "ok" && !savedNickApplied) silentAutoLoginRetry(s);
@@ -10355,7 +10403,7 @@ nickOkBtn.addEventListener("click", async () => {
       if (pfpDraft !== null) { setPfpLocal(name, pfpDraft); pfpDraft = null; }
       reclassifyOwnership();
       updateGate();
-      persistNick(name, needsPassword ? nickPassInput.value : "");
+      persistNick(name, needsPassword ? nickPassInput.value : "", true);
       if (name === "admin") toast("Admin mode: golden badge enabled");
       else if (protName) toast("Signed in as " + protName);
       nickModal.classList.remove("force");
@@ -10363,6 +10411,8 @@ nickOkBtn.addEventListener("click", async () => {
       if (name === "admin") {
         addAdminActionButtons();
       }
+    } else if (r === "kicked" || String(r || "").startsWith("kicked:")) {
+      toast(formatKickMsg(r));
     } else if (r === "wrong_password") {
       toast(wantsAdmin ? "Wrong admin password" : "Wrong password for " + name);
       nickPassInput.value = "";

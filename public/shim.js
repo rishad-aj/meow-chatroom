@@ -367,6 +367,8 @@ function SupaSocket() {
   self._leaveTimers = {};
   self._simHidden = {};
   self._simAdded = {};
+  self._kicksCache = {};
+  self._joinedAt = 0;
   self._init();
 }
 SupaSocket.prototype.addEventListener = function (t, l, o) { return this._et.addEventListener(t, l, o); };
@@ -461,22 +463,67 @@ SupaSocket.prototype._applySimPresence = function (mode, rawName) {
     this._simAdded[low] = nm;
   }
 };
-SupaSocket.prototype._effectiveOnlineList = function (fakeArr) {
-  var names = this._presenceNames(), seen = {}, list = [];
+var KICK_COOLDOWN_MS = 2 * 60 * 1000;
+var KICK_STALE_MS = 24 * 60 * 60 * 1000;
+function pruneKicksMap(raw) {
+  var out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  var now = Date.now();
+  for (var k in raw) {
+    var rec = raw[k];
+    if (!rec || typeof rec !== "object") continue;
+    var at = Number(rec.at) || 0;
+    if (at && (now - at) < KICK_STALE_MS) out[k] = rec;
+  }
+  return out;
+}
+SupaSocket.prototype._clearKickFor = function (rawName) {
+  var self = this;
+  var low = self._normName(rawName);
+  if (!low) return Promise.resolve();
+  if (self._kicksCache && self._kicksCache[low]) delete self._kicksCache[low];
+  return metaGet("kicks", {}).then(function (km) {
+    var pruned = pruneKicksMap(km);
+    if (pruned[low]) {
+      delete pruned[low];
+      self._kicksCache = pruned;
+      return metaSet("kicks", pruned);
+    }
+  }).catch(function () {});
+};
+SupaSocket.prototype._isKickedPresence = function (rawName, joinedAt, kicksMap) {
+  var low = this._normName(rawName);
+  if (!low || low === ADMIN_NAME) return false;
+  var kmap = kicksMap || this._kicksCache || {};
+  var rec = kmap[low];
+  if (!rec || typeof rec !== "object") return false;
+  var at = Number(rec.at) || 0;
+  if (!at) return false;
+  var now = Date.now();
+  if ((now - at) > KICK_STALE_MS) return false;
+  var until = Number(rec.until) || 0;
+  if (until && now < until) return true;
+  var jAt = Number(joinedAt) || 0;
+  if (!jAt || jAt < at) return true;
+  return false;
+};
+SupaSocket.prototype._effectiveOnlineList = function (fakeArr, kicksMap) {
+  var kmap = kicksMap || this._kicksCache || {};
+  var names = this._presenceNames(kmap), seen = {}, list = [];
   for (var i = 0; i < names.length; i++) {
     var low = this._normName(names[i].name);
     if (low && !seen[low]) { seen[low] = 1; list.push({ name: names[i].name, count: 1 }); }
   }
   var fake = Array.isArray(fakeArr) ? fakeArr : [];
   for (var j = 0; j < fake.length; j++) {
-    if (this._isSimHidden(fake[j])) continue;
+    if (this._isSimHidden(fake[j]) || this._isKickedPresence(fake[j], 0, kmap)) continue;
     var flow = this._normName(fake[j]);
     if (flow && !seen[flow]) { seen[flow] = 1; list.push({ name: fake[j], count: 1 }); }
   }
   if (this._simAdded) {
     for (var sLow in this._simAdded) {
       var sName = this._simAdded[sLow];
-      if (!sName || this._isSimHidden(sName)) continue;
+      if (!sName || this._isSimHidden(sName) || this._isKickedPresence(sName, 0, kmap)) continue;
       var sl = this._normName(sName);
       if (sl && !seen[sl]) { seen[sl] = 1; list.push({ name: sName, count: 1 }); }
     }
@@ -488,13 +535,20 @@ SupaSocket.prototype._emit = function (obj) {
     if (obj && obj.t === "rename" && obj.from) this._suppressLeave(obj.from);
     else if (obj && obj.t === "ban" && obj.name) { this._suppressLeave(obj.name); metaInvalidate("bans"); }
     else if (obj && obj.t === "kick" && obj.name) {
+      var kLow = this._normName(obj.name);
+      var kTs = Number(obj.ts) || Date.now();
+      var kUntil = Number(obj.until) || (kTs + KICK_COOLDOWN_MS);
+      metaInvalidate("kicks");
+      this._kicksCache = this._kicksCache || {};
+      if (kLow) this._kicksCache[kLow] = { at: kTs, until: kUntil, name: obj.name };
       this._suppressLeave(obj.name);
       this._applySimPresence("left", obj.name);
-      if (this._myName && this._normName(this._myName) === this._normName(obj.name) && !this._adminImpersonating) {
+      if (this._myName && this._normName(this._myName) === kLow && !this._adminImpersonating) {
         this._myName = null;
         this._named = false;
         this._expectName = null;
         this._quietJoin = false;
+        this._joinedAt = 0;
         try { if (this._room && this._room.untrack) this._room.untrack(); } catch (e) {}
       }
       this._presence();
@@ -533,6 +587,10 @@ SupaSocket.prototype._emit = function (obj) {
         if (this._simHidden && this._simHidden[jLow]) {
           delete this._simHidden[jLow];
           this._presence();
+        }
+        if (this._kicksCache && this._kicksCache[jLow]) {
+          delete this._kicksCache[jLow];
+          metaInvalidate("kicks");
         }
         this._cancelLeave(jLow);
         // If this user already has another active tab/browser/device online,
@@ -615,8 +673,9 @@ SupaSocket.prototype._init = function () {
   });
   });
 };
-SupaSocket.prototype._presenceNames = function () {
+SupaSocket.prototype._presenceNames = function (kicksMap) {
   var out = [], seen = {};
+  var kmap = kicksMap || this._kicksCache || {};
   try {
     var st = this._room ? this._room.presenceState() : {};
     for (var k in st) {
@@ -625,10 +684,11 @@ SupaSocket.prototype._presenceNames = function () {
         var n = arr[i] && arr[i].name;
         if (!n || arr[i].named === false) continue;
         if (this._isSimHidden(n)) continue;
+        if (this._isKickedPresence(n, arr[i].joinedAt, kmap)) continue;
         var low = this._normName(n);
         if (!low || seen[low]) continue;
         seen[low] = 1;
-        out.push({ name: n, uid: arr[i].uid || "" });
+        out.push({ name: n, uid: arr[i].uid || "", joinedAt: Number(arr[i].joinedAt) || 0 });
       }
     }
   } catch (e) {}
@@ -737,11 +797,19 @@ SupaSocket.prototype._presence = function () {
       window.__presLeftCool = self._leftCool;
     }
   } catch (e) {}
-  metaGet("fake", []).then(function (fake) {
-    var eff = self._effectiveOnlineList(fake);
+  Promise.all([metaGet("fake", []), metaGet("kicks", {})]).then(function (res) {
+    var fake = Array.isArray(res[0]) ? res[0] : [];
+    var kicks = pruneKicksMap(res[1]);
+    self._kicksCache = kicks;
+    if (self._named && self._myName && !self._adminImpersonating && self._isKickedPresence(self._myName, self._joinedAt, kicks)) {
+      var myRec = kicks[self._normName(self._myName)] || {};
+      self._emit({ t: "kick", name: self._myName, ts: Number(myRec.at) || Date.now(), until: Number(myRec.until) || 0 });
+      return;
+    }
+    var eff = self._effectiveOnlineList(fake, kicks);
     self._emit({ t: "presence", count: eff.length });
   }).catch(function () {
-    self._emit({ t: "presence", count: self._effectiveOnlineList([]).length });
+    self._emit({ t: "presence", count: self._effectiveOnlineList([], self._kicksCache).length });
   });
 };
 SupaSocket.prototype._broad = function (obj) {
@@ -902,6 +970,11 @@ SupaSocket.prototype.send = function (str) {
   if (!m || typeof m.t !== "string") return;
   if (self.readyState !== 1 || !self._room) return;
   if (!self._named || !self._myName) return;
+  if (!self._adminImpersonating && self._isKickedPresence(self._myName, self._joinedAt, self._kicksCache)) {
+    var kRec = (self._kicksCache && self._kicksCache[self._normName(self._myName)]) || {};
+    self._emit({ t: "kick", name: self._myName, ts: Number(kRec.at) || Date.now(), until: Number(kRec.until) || 0 });
+    return;
+  }
   var now = Date.now();
   if (m.t === "chat" || m.t === "img" || m.t === "voice") {
     var text = String(m.text || "").trim().slice(0, 500);
@@ -983,6 +1056,7 @@ SupaSocket.prototype.send = function (str) {
       return;
     }
     var nm = txt.replace(/\s+(joined|left)$/i, "").trim();
+    if (effPres === "join") self._clearKickFor(nm);
     if (!m.persistFake) {
       self._applySimPresence(effPres, nm);
       self._broad({ t: "system", text: txt, fake: true, presence: effPres, target: nm, ts: now });
@@ -1236,8 +1310,11 @@ SupaSocket.prototype.rpc.setIcon = function (data) {
 };
 SupaSocket.prototype.rpc.getOnline = function () {
   var self = this;
-  return metaGet("fake", []).then(function (fake) {
-    return JSON.stringify(self._effectiveOnlineList(fake));
+  return Promise.all([metaGet("fake", []), metaGet("kicks", {})]).then(function (res) {
+    var fake = Array.isArray(res[0]) ? res[0] : [];
+    var kicks = pruneKicksMap(res[1]);
+    self._kicksCache = kicks;
+    return JSON.stringify(self._effectiveOnlineList(fake, kicks));
   });
 };
 SupaSocket.prototype.rpc.getPfps = function () {
@@ -1324,9 +1401,21 @@ SupaSocket.prototype.rpc.setName = function (data) {
       }
     } catch (e) {}
     var alreadyOnline = self._otherSessionsCount(finalName, self._presenceKey) > 0;
-    if (self._simHidden) delete self._simHidden[self._normName(finalName)];
+    var finalLow = self._normName(finalName);
+    self._joinedAt = Date.now();
+    if (self._simHidden) delete self._simHidden[finalLow];
+    if (self._kicksCache && self._kicksCache[finalLow]) {
+      delete self._kicksCache[finalLow];
+      metaGet("kicks", {}).then(function (km) {
+        var pruned = pruneKicksMap(km);
+        if (pruned[finalLow]) {
+          delete pruned[finalLow];
+          metaSet("kicks", pruned);
+        }
+      }).catch(function () {});
+    }
     self._cancelLeave(finalName);
-    try { self._room.track({ name: finalName, uid: self._myUid || "", named: true, joinedAt: Date.now() }); } catch (e) {}
+    try { self._room.track({ name: finalName, uid: self._myUid || "", named: true, joinedAt: self._joinedAt }); } catch (e) {}
     if (first) {
       if (!self._quietJoin && !alreadyOnline) {
         var announceJoin = function () {
@@ -1379,6 +1468,25 @@ SupaSocket.prototype.rpc.setName = function (data) {
       }).catch(function () { return "wrong_password"; });
     }).catch(function () { return "wrong_password"; });
   }
+  function checkKickForLogin(nm) {
+    var nmLow = self._normName(nm);
+    if (!nmLow || nmLow === ADMIN_NAME) return Promise.resolve(null);
+    return metaGet("kicks", {}).then(function (km) {
+      var kicks = pruneKicksMap(km);
+      self._kicksCache = kicks;
+      var rec = kicks[nmLow];
+      if (!rec || !rec.at) return null;
+      var nowTs = Date.now();
+      var untilTs = Number(rec.until) || 0;
+      if (untilTs > nowTs) {
+        return "kicked:" + Math.max(1, Math.ceil((untilTs - nowTs) / 1000));
+      }
+      if (obj.auto && Number(rec.at) > Number(obj.loginAt || 0)) {
+        return "kicked";
+      }
+      return null;
+    }).catch(function () { return null; });
+  }
   var prot = protectedUser(name);
   if (prot) {
     if (!pass) return Promise.resolve("password_required");
@@ -1389,7 +1497,8 @@ SupaSocket.prototype.rpc.setName = function (data) {
         return hashPw(pass, prot.name).then(function (h) {
           if (h !== acct.pass_hash) return "wrong_password";
           attemptsClear(prot.name);
-          return finish(acct.display || prot.name);
+          var dName = acct.display || prot.name;
+          return checkKickForLogin(dName).then(function (kr) { return kr || finish(dName); });
         });
       }
       return hashPass(pass, prot.salt).then(function (h) {
@@ -1397,22 +1506,35 @@ SupaSocket.prototype.rpc.setName = function (data) {
         return hashPw(pass, prot.name).then(function (nh) {
           return acctCreate(prot.name, prot.name, nh).then(function () {
             attemptsClear(prot.name);
-            return finish(prot.name);
+            return checkKickForLogin(prot.name).then(function (kr) { return kr || finish(prot.name); });
           });
         });
       });
     }).catch(function () { return "wrong_password"; });
   }
   function joinChecks(nm, display, authed) {
-    return Promise.all([metaGet("bans", []), metaGet("verified", [])]).then(function (r) {
+    return Promise.all([metaGet("bans", []), metaGet("verified", []), metaGet("kicks", {})]).then(function (r) {
       var bans = Array.isArray(r[0]) ? r[0] : [];
       var verified = Array.isArray(r[1]) ? r[1] : [];
+      var kicks = pruneKicksMap(r[2]);
+      self._kicksCache = kicks;
       var isExempt = /^admin$/i.test(nm) || verified.some(function (v) { return String(v || "").trim().toLowerCase() === nm.toLowerCase(); });
       if (!isExempt) {
         for (var i = 0; i < bans.length; i++) if (bans[i] && String(bans[i].name).toLowerCase() === nm.toLowerCase()) return "banned";
       }
+      var kRec = kicks[self._normName(nm)];
+      if (kRec && kRec.at && !/^admin$/i.test(nm)) {
+        var nowTs = Date.now();
+        var untilTs = Number(kRec.until) || 0;
+        if (untilTs > nowTs) {
+          return "kicked:" + Math.max(1, Math.ceil((untilTs - nowTs) / 1000));
+        }
+        if (obj.auto && Number(kRec.at) > Number(obj.loginAt || 0)) {
+          return "kicked";
+        }
+      }
       if (!authed) {
-        var others = self._presenceNames().filter(function (x) { return x.name.toLowerCase() === nm.toLowerCase(); });
+        var others = self._presenceNames(kicks).filter(function (x) { return x.name.toLowerCase() === nm.toLowerCase(); });
         for (var j = 0; j < others.length; j++) {
           if (!(self._myUid && others[j].uid && others[j].uid === self._myUid)) return "name_taken";
         }
@@ -1471,7 +1593,7 @@ SupaSocket.prototype.rpc.fakeSay = function (data) {
     return metaGet("fake", []).then(function (fake) {
     fake = Array.isArray(fake) ? fake : [];
     if (fake.indexOf(name) === -1) fake.push(name);
-    return metaSet("fake", fake).then(function () {
+    return Promise.all([metaSet("fake", fake), self._clearKickFor(name)]).then(function () {
       try {
         rest("messages", "POST", { ts: now, sender: name, type: "chat", text: text }).catch(function () {});
       } catch (e) {}
@@ -1511,14 +1633,19 @@ SupaSocket.prototype.rpc.loginAsFake = function (data) {
   self._myName = target;
   self._named = true;
   self._expectName = target;
+  self._joinedAt = Date.now();
   if (old) self._suppressLeave(old);
   self._cancelLeave(target);
-  try { self._room.track({ name: target, uid: self._myUid || "", named: true }); } catch (e) {}
-  return metaGet("fake", []).then(function (fake) {
-    fake = Array.isArray(fake) ? fake : [];
-    if (fake.indexOf(target) === -1) fake.push(target);
-    return metaSet("fake", fake);
-  }).catch(function () {}).then(function () {
+  if (self._simHidden) delete self._simHidden[self._normName(target)];
+  try { self._room.track({ name: target, uid: self._myUid || "", named: true, joinedAt: self._joinedAt }); } catch (e) {}
+  return Promise.all([
+    metaGet("fake", []).then(function (fake) {
+      fake = Array.isArray(fake) ? fake : [];
+      if (fake.indexOf(target) === -1) fake.push(target);
+      return metaSet("fake", fake);
+    }),
+    self._clearKickFor(target)
+  ]).catch(function () {}).then(function () {
     return self._ensureInbox(target);
   }).then(function () {
     self._presence();
@@ -1533,9 +1660,10 @@ SupaSocket.prototype.rpc.returnToAdmin = function () {
   self._myName = ADMIN_NAME;
   self._named = true;
   self._expectName = ADMIN_NAME;
+  self._joinedAt = Date.now();
   if (old) self._suppressLeave(old);
   self._cancelLeave(ADMIN_NAME);
-  try { self._room.track({ name: ADMIN_NAME, uid: self._myUid || "", named: true }); } catch (e) {}
+  try { self._room.track({ name: ADMIN_NAME, uid: self._myUid || "", named: true, joinedAt: self._joinedAt }); } catch (e) {}
   return self._ensureInbox(ADMIN_NAME).then(function () {
     self._presence();
     return "ok";
@@ -1635,23 +1763,26 @@ SupaSocket.prototype.rpc.kickUser = function (data) {
     if (!target || isTargetAdmin) return "invalid";
     if (isTargetVerified && self._myName !== ADMIN_NAME && !self._adminImpersonating) return "verified user cannot be kicked";
     if (self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
-    return metaGet("fake", []).then(function (fake) {
-      var pList = self._presenceNames();
+    return Promise.all([metaGet("fake", []), metaGet("kicks", {})]).then(function (res) {
+      var fake = Array.isArray(res[0]) ? res[0] : [];
+      var kicks = pruneKicksMap(res[1]);
+      var pList = self._presenceNames(kicks);
       for (var pi = 0; pi < pList.length; pi++) {
         if (self._normName(pList[pi].name) === tLow) { target = pList[pi].name; break; }
       }
-      if (Array.isArray(fake)) {
-        for (var fi = 0; fi < fake.length; fi++) {
-          if (self._normName(fake[fi]) === tLow) { target = fake[fi]; break; }
-        }
+      for (var fi = 0; fi < fake.length; fi++) {
+        if (self._normName(fake[fi]) === tLow) { target = fake[fi]; break; }
       }
+      var nowTs = Date.now();
+      var untilTs = nowTs + KICK_COOLDOWN_MS;
+      kicks[tLow] = { at: nowTs, until: untilTs, by: self._myName || ADMIN_NAME, name: target };
+      self._kicksCache = kicks;
       self._applySimPresence("left", target);
-      var arr = Array.isArray(fake) ? fake.filter(function (x) { return self._normName(x) !== tLow; }) : [];
-      var saveFake = (Array.isArray(fake) && arr.length !== fake.length) ? metaSet("fake", arr) : Promise.resolve();
-      return saveFake.then(function () {
-        var nowTs = Date.now();
+      var arr = fake.filter(function (x) { return self._normName(x) !== tLow; });
+      var saveFake = (arr.length !== fake.length) ? metaSet("fake", arr) : Promise.resolve();
+      return Promise.all([saveFake, metaSet("kicks", kicks)]).then(function () {
         self._broad({ t: "system", text: target + " was kicked", ts: nowTs });
-        self._broad({ t: "kick", name: target, ts: nowTs });
+        self._broad({ t: "kick", name: target, ts: nowTs, until: untilTs });
         self._presence();
         return "ok";
       });
