@@ -485,6 +485,11 @@ SupaSocket.prototype._emit = function (obj) {
   try {
     if (obj && obj.t === "rename" && obj.from) this._suppressLeave(obj.from);
     else if (obj && obj.t === "ban" && obj.name) { this._suppressLeave(obj.name); metaInvalidate("bans"); }
+    else if (obj && obj.t === "kick" && obj.name) {
+      this._suppressLeave(obj.name);
+      this._applySimPresence("left", obj.name);
+      this._presence();
+    }
     else if (obj && obj.t === "unban") metaInvalidate("bans");
     else if (obj && obj.t === "pfp") metaInvalidate("pfps");
     else if (obj && obj.t === "profile") metaInvalidate("profiles");
@@ -548,7 +553,7 @@ SupaSocket.prototype._emit = function (obj) {
           if (window.__presJoinCool && window.__presJoinCool[lLow]) delete window.__presJoinCool[lLow];
           this._suppressLeave(lName);
         } else {
-          var sm = stxt.match(/^(.+?)\s+(was banned|deleted their account)$/i);
+          var sm = stxt.match(/^(.+?)\s+(was banned|was kicked|deleted their account)$/i);
           if (sm && sm[1]) {
             var sLow = this._normName(sm[1]);
             if (this._joinCool && this._joinCool[sLow]) delete this._joinCool[sLow];
@@ -1596,6 +1601,35 @@ SupaSocket.prototype.rpc.banUser = function (data) {
           self._presence();
           return "ok";
         });
+      });
+    });
+  });
+};
+SupaSocket.prototype.rpc.kickUser = function (data) {
+  var self = this;
+  return metaGet("verified", []).then(function (v) {
+    var verified = Array.isArray(v) ? v : [];
+    var d = {};
+    try { d = typeof data === "string" ? JSON.parse(data) : (data || {}); } catch (e) {}
+    var target = String((d && d.name) || "").trim().slice(0, 20);
+    var isTargetAdmin = /^admin$/i.test(target) || /^nsfw\s*blocker(\s*bot)?$/i.test(target);
+    var isTargetVerified = verified.some(function (vn) {
+      return String(vn || "").trim().toLowerCase() === target.toLowerCase();
+    });
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && verified.indexOf(self._myName) === -1) return "admin only";
+    if (!target || isTargetAdmin) return "invalid";
+    if (isTargetVerified && self._myName !== ADMIN_NAME && !self._adminImpersonating) return "verified user cannot be kicked";
+    if (self._myName !== ADMIN_NAME && !self._adminImpersonating && protectedUser(target)) return "protected";
+    return metaGet("fake", []).then(function (fake) {
+      self._applySimPresence("left", target);
+      var arr = Array.isArray(fake) ? fake.filter(function (x) { return x !== target; }) : [];
+      var saveFake = (Array.isArray(fake) && arr.length !== fake.length) ? metaSet("fake", arr) : Promise.resolve();
+      return saveFake.then(function () {
+        var nowTs = Date.now();
+        self._broad({ t: "system", text: target + " was kicked", ts: nowTs });
+        self._broad({ t: "kick", name: target, ts: nowTs });
+        self._presence();
+        return "ok";
       });
     });
   });

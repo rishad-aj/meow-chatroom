@@ -4568,7 +4568,10 @@ body.dark .msg.out .wave span { background: rgba(255, 255, 255, 0.4); }
 body.dark .msg.out .wave span.played { background: #ffffff; }
 body.dark .msg.out .voiceMeta { color: rgba(255, 255, 255, 0.84); }
 body.dark .msg.out .unreadDot { background: #ffffff; }
-body.dark .pAct:hover { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+body.dark .pAct { color: #8f96a0; }
+body.dark .pAct:hover { background: rgba(255, 255, 255, 0.08); color: #c4cbd3; }
+body.dark .pAct.pKick { color: #f87171; }
+body.dark .pAct.pKick:hover { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
 
 /* ---------- people screen + private chats ----------
    One flat list of people: everyone online right now, plus every conversation
@@ -4956,16 +4959,26 @@ body.dark .pRow.unreadAccent .pBadge { background: #8774e1; }
 }
 .pRow:hover .pDel { display: flex; }
 .pDel:hover { background: rgba(229, 57, 53, 0.16); color: #ef5350; }
-/* The admin's one-tap verification button, in the same slot a conversation
-   row uses for its delete button. */
+.pRowActs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 .pAct {
   width: 32px; height: 32px; flex-shrink: 0; border: none; background: none;
-  color: #1f9d63; border-radius: 50%; display: flex; align-items: center;
+  color: #8fa4b2; border-radius: 50%; display: flex; align-items: center;
   justify-content: center; cursor: pointer; padding: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
-.pAct:hover { background: #e2f6ec; color: #12744a; }
-.pRow.pPending { cursor: default; }
-.pRow.pPending:hover { background: none; }
+.pAct svg { display: block; width: 17px; height: 17px; }
+.pAct:hover { background: rgba(143, 164, 178, 0.15); color: #5f7483; }
+.pAct:active { transform: scale(0.92); }
+.pAct.pKick { color: #e53935; }
+.pAct.pKick:hover { background: rgba(229, 57, 53, 0.14); color: #c62828; }
+.pRow.pPending { cursor: pointer; }
+.pRow.pPending:hover { background: rgba(0, 0, 0, 0.03); }
+body.dark .pRow.pPending:hover { background: rgba(255, 255, 255, 0.04); }
 .pEmpty { padding: 28px 14px; text-align: center; color: #7b93a3; font-size: 13.5px; line-height: 1.5; white-space: pre-line; }
 body.dark .pEmpty { color: #8f959d; }
 /* The room's own row in the list (styled like the pinned Saved Messages card). */
@@ -6119,6 +6132,7 @@ body.dark .bmBtn.active .bmAvatar {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
+.profActions[data-cols="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .profActions[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .profActions[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 300px; }
 .profActionTile {
